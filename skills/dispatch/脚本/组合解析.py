@@ -110,9 +110,12 @@ CLAUDE_ALIASES = {"opus", "sonnet", "haiku", "fable", "subagent"}
 
 
 def redact_account_lock(value: str) -> str:
-    """展示成员时，账号锁只显示井号后的前四位。"""
-    model, marker, account = value.partition("#")
-    return f"{model}{marker}{account[:4]}…" if account else value
+    """遮盖井号后的账号锁。五位起保留前四位，更短的整个遮住。"""
+    model, _, account = value.partition("#")
+    if not account:
+        return value
+    prefix = account[:4] if len(account) > 4 else ""
+    return f"{model}#{prefix}…"
 
 
 def _split_arguments(text: str) -> list[str]:
@@ -191,13 +194,18 @@ def _validate_rule_add(args: list[str]) -> None:
 
 
 def parse_combination_file(path: Path) -> Combination:
-    """提取成员和别名，并按文件顺序保留已经拆分参数的命令。"""
+    """读取 UTF-8 组合文件，兼容带 BOM 的文件。"""
+    return parse_combination_text(path.read_text(encoding="utf-8-sig"))
+
+
+def parse_combination_text(text: str) -> Combination:
+    """提取成员和别名，并按行顺序保留已经拆分参数的命令。"""
     specs: dict[str, list[str]] = {}
     added_groups: set[str] = set()
     aliases: dict[str, str] = {}
     efforts: dict[str, str] = {}
     commands: list[CombinationCommand] = []
-    for number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+    for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -227,13 +235,22 @@ def parse_combination_file(path: Path) -> Combination:
                     spellings[key] = written
                     options[key] = value
                 if kind == "group set":
-                    # id=、name= 改的是组的身份，而组合文件每次重放都会执行这一行，放进去下次就出问题（依据 magpie 源码，2026-11-29 核对）。
-                    # 两个都写时先报 id=。group add 的 id=、name= 是新组的标识和显示名，照旧允许。
+                    # id=、name= 改的是组的身份，而组合文件每次重放都会执行这一行（依据 magpie 源码，2026-11-29 核对）。
                     if "id" in options:
-                        raise ValueError("group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要改显示名，写在 group add 那一行的 name= 里；要改标识请手动执行")
+                        raise ValueError("group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要指定标识，把 group add 那一行的组名改成想用的标识")
                     if "name" in options:
-                        raise ValueError("group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名写在 group add 那一行里")
+                        raise ValueError("group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名就用组名")
                 if kind == "group add":
+                    if options.get("id"):
+                        raise ValueError(
+                            "group add 里的 id= 显式指定组的标识，不适合放进每次重放的组合文件：下次重放会因为标识已存在而失败。"
+                            "要指定标识，把组名写成想用的标识（依据 magpie 0.1.4940 源码，2026-11-29 核对）"
+                        )
+                    if "name" in options:
+                        raise ValueError(
+                            "group add 里的 name= 指定组的显示名，不适合放进每次重放的组合文件：显示名改变后，下次重放按组名找不到原组，会再建一个组。"
+                            "显示名就用组名（依据 magpie 0.1.4940 源码，2026-11-29 核对）"
+                        )
                     if "models" not in options:
                         raise ValueError("缺少 models 字段")
                     _require_models_first(pairs, GROUP_MEMBER_POINTERS, "group add 按书写顺序执行，fast、ultra、weight、pick 指向的成员要先由 models 加进组里")

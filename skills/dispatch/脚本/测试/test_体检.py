@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from 组合解析 import parse_magpie_groups_output, parse_magpie_claude_output
+from 组合解析 import CommandFailure, parse_magpie_groups_output, parse_magpie_claude_output
 from 体检 import check_extension, check_mcp, compare_combination, main, parse_orca_status
 
 
@@ -64,6 +64,7 @@ class 体检组合一致测试(unittest.TestCase):
             ({"a": ["p/主#demo-one"]}, {"a": ["p/主#demo-two"]}, {}, {}, "组 a 成员不一致：期望 p/主#demo…；实际 p/主#demo…（账号锁不同，只显示前四位）"),
             ({"a": ["p/主#demo-one", "p/备:high"]}, {"a": ["p/主#demo-two", "p/备:medium"]}, {}, {}, "组 a 成员不一致：期望 p/主#demo… → p/备:high；实际 p/主#demo… → p/备:medium（第 1 个成员的账号锁不同，只显示前四位）"),
             ({}, {}, {"opus": "p/主#demo-one"}, {"opus": "p/主#demo-two"}, "档位 opus 不一致：期望 p/主#demo…；实际 p/主#demo…（账号锁不同，只显示前四位）"),
+            ({"a": ["p/主#abc"]}, {"a": ["p/主#xyz"]}, {}, {}, "组 a 成员不一致：期望 p/主#…；实际 p/主#…（账号锁不同，只显示前四位）"),
         ):
             with self.subTest(说明=说明):
                 差异 = compare_combination(期望组, 实际组, 期望档位, 实际档位)
@@ -80,8 +81,8 @@ class 体检组合一致测试(unittest.TestCase):
     def test_组或档位缺失均报告(self):
         self.assertEqual(len(compare_combination({"a": ["p/m"]}, {}, {"opus": "group/a"}, {})), 2)
 
-    def 体检(self, 行们: list[str], 组输出: str) -> tuple[bool, str]:
-        """用一份临时组合跑组合一致检查；magpie 的输出全部模拟，别名都没有单独设置。"""
+    def 体检(self, 行们: list[str], 组输出: str | CommandFailure, 档位输出: str = "Claude Code 来源/主会话") -> tuple[bool, str]:
+        """用一份临时组合跑组合一致检查，模拟两条 magpie 命令的结果。"""
         from 体检 import check_combination
         with tempfile.TemporaryDirectory() as 临时:
             根 = Path(临时)
@@ -89,8 +90,51 @@ class 体检组合一致测试(unittest.TestCase):
             目录.mkdir()
             _ = (目录 / "当前组合.txt").write_text("示例\n", encoding="utf-8")
             _ = (目录 / "示例.txt").write_text("\n".join(行们), encoding="utf-8")
-            with patch.dict("os.environ", {"DISPATCH_CONFIG_DIR": str(根)}), patch("体检.run_command", side_effect=[组输出, "Claude Code 来源/主会话"]):
+            with patch.dict("os.environ", {"DISPATCH_CONFIG_DIR": str(根)}), patch("体检.run_command", side_effect=[组输出, 档位输出]):
                 return check_combination(30)
+
+    def test_magpie没有组时逐一报告缺少的组(self):
+        提示 = "no routing groups yet · magpie group add <name> models=<m1>,<m2> · magpie group help"
+        关闭自动组 = " found groups are off · magpie group auto on brings them back"
+        for 组输出 in (提示, f"{提示}\n{关闭自动组}\n"):
+            with self.subTest(组输出=组输出):
+                self.assertEqual(parse_magpie_groups_output(组输出), {})
+                self.assertEqual(
+                    self.体检(["magpie group add explore models=p/m", "magpie group set review note=测试"], 组输出),
+                    (False, "组 explore 成员不一致：期望 p/m；实际 缺失；组 review 不存在：组合文件里有 group set review，magpie 里没有这个组"),
+                )
+
+    def test_查询组命令退出非零时保留命令错误(self):
+        with self.assertRaisesRegex(CommandFailure, "退出码 3"):
+            _ = self.体检(["magpie group set review note=测试"], CommandFailure("命令 magpie 失败，退出码 3"))
+
+    def test_组和档位的格式错误分别报告(self):
+        for 组输出, 档位输出, 类型 in (
+            ("无关文字", "Claude Code p/m", "组"),
+            ("", "Claude Code p/m", "组"),
+            ("  审查  group/review  order  p/m", "无关文字", "档位"),
+        ):
+            with self.subTest(组输出=组输出, 类型=类型):
+                with self.assertRaisesRegex(ValueError, f"^无法解析 magpie 的{类型}输出，需确认 CLI 输出格式$"):
+                    _ = self.体检(["magpie group set review note=测试"], 组输出, 档位输出)
+
+    def test_组清单显示名含空格且组标识不被嵌套成员或使用者替换(self):
+        组输出 = (
+            "  审查 使用组  group/review  order · stays turn · 2 rules  group/gpt-terra → p/m  ← Claude Code group/other\n"
+            "  自动发现组  group/auto  smart  p/主 · q/备\n"
+            " found groups are off · magpie group auto on brings them back\n"
+        )
+        self.assertEqual(parse_magpie_groups_output(组输出), {"review": ["group/gpt-terra", "p/m"], "auto": ["p/主", "q/备"]})
+        self.assertEqual(
+            self.体检(["magpie group add review models=group/gpt-terra,p/m"], 组输出),
+            (True, "当前组合成员、顺序、档位和推理档一致"),
+        )
+
+    def test_组名含空清单提示文字时仍按实际组比对(self):
+        self.assertEqual(
+            self.体检(["magpie group add review models=p/m"], "  no routing groups yet  group/review  order  p/m\n"),
+            (True, "当前组合成员、顺序、档位和推理档一致"),
+        )
 
     def test_只改组属性的group_set也查组在不在(self):
         # 组合里只有 group set review note=test，没写 models=，成员比对管不到它：组不在 magpie 里要报出来。
@@ -237,7 +281,6 @@ class 额度规则测试(unittest.TestCase):
 
 class 基础档体检测试(unittest.TestCase):
     def test_已装命令运行失败仍异常且坏检查配置不被放过(self):
-        from 组合解析 import CommandFailure
         with tempfile.TemporaryDirectory() as 临时:
             根 = Path(临时)
             with patch("体检.CONFIG_ROOT", 根), patch("体检.shutil.which", return_value="已安装"), patch("体检.run_command", side_effect=CommandFailure("命令失败，退出码 9")), patch("体检.Path.cwd", return_value=根), patch("sys.stdout", new_callable=io.StringIO) as 输出:

@@ -73,8 +73,8 @@ class 组合解析测试(unittest.TestCase):
 
     def test_group_set里的id和name不适合放进组合文件所以拒绝(self):
         for 键, 说明 in (
-            ("id", "group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要改显示名，写在 group add 那一行的 name= 里；要改标识请手动执行"),
-            ("name", "group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名写在 group add 那一行里"),
+            ("id", "group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要指定标识，把 group add 那一行的组名改成想用的标识"),
+            ("name", "group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名就用组名"),
         ):
             # 正名和大小写混写都拒；写在最后、夹在别的字段后面、和 models 同在一行都拒。
             for 写法 in (键, 键.upper(), 键.capitalize()):
@@ -97,10 +97,30 @@ class 组合解析测试(unittest.TestCase):
                     _ = self.解析文本(f"magpie group add review models=来源/初始\n{行}\n")
                 self.assertIn("id= 改的是组的标识", str(异常.exception))
                 self.assertNotIn("name= 改的是组的显示名", str(异常.exception))
-        # group add 里的 id=、name= 是新组的标识和显示名，照旧允许。
-        结果 = self.解析文本("magpie group add review id=新组的标识 name=新显示名 models=来源/模型\n")
-        self.assertEqual(结果["commands"][0], {"kind": "group add", "args": ["review", "id=新组的标识", "name=新显示名", "models=来源/模型"]})
-        self.assertEqual(结果["member_specs"]["review"], ["来源/模型"])
+
+    def test_group_add拒绝重放不安全的id和name(self):
+        for 字段, 拒绝键, 说明 in (
+            ("id=测试标识", "id", "下次重放会因为标识已存在而失败"),
+            ("NAME=测试名", "name", "下次重放按组名找不到原组，会再建一个组"),
+            ("name=review", "name", "显示名就用组名"),
+            ("name=测试名 ID=测试标识", "id", "下次重放会因为标识已存在而失败"),
+            ("id=测试标识 name=测试名", "id", "下次重放会因为标识已存在而失败"),
+            ("name=", "name", "显示名就用组名"),
+            ("id= name=测试名", "name", "显示名就用组名"),
+        ):
+            with self.subTest(字段=字段):
+                with self.assertRaises(ValueError) as 异常:
+                    _ = self.解析文本(f"# 注释\nmagpie group add review {字段} models=p/m\n")
+                消息 = str(异常.exception)
+                self.assertTrue(消息.startswith(f"组合文件第 2 行（magpie group add）：group add 里的 {拒绝键}="))
+                self.assertIn(说明, 消息)
+                self.assertTrue(消息.endswith("（依据 magpie 0.1.4940 源码，2026-11-29 核对）"))
+                self.assertNotIn("测试", 消息)
+
+    def test_group_add允许空id并保留其他字段(self):
+        结果 = self.解析文本("magpie group add review id= models=p/m routing=order note=供审查使用\n")
+        self.assertEqual(结果["commands"], [{"kind": "group add", "args": ["review", "id=", "models=p/m", "routing=order", "note=供审查使用"]}])
+        self.assertEqual(结果["member_specs"], {"review": ["p/m"]})
 
     def test_同一行重复字段报错而不是悄悄取最后一个(self):
         for 行, 命令, 字段 in (
@@ -118,8 +138,8 @@ class 组合解析测试(unittest.TestCase):
         for 正名, 别名们 in 组键表.items():
             for 写法 in (正名, *别名们):
                 for 命令 in ("group add", "group set"):
-                    # group set 里的 id=、name= 每次重放都会出问题，解析器拒绝，由 test_group_set里的id和name… 专门管。
-                    if 正名 in ("id", "name") and 命令 == "group set":
+                    # id=、name= 的重放限制和空 id= 的例外由前面的专门测试覆盖。
+                    if 正名 in ("id", "name"):
                         continue
                     with self.subTest(写法=写法, 命令=命令):
                         if 正名 == "models":
@@ -398,6 +418,21 @@ class 组合解析测试(unittest.TestCase):
             {"kind": "model disable", "args": ["来源/旧/*"]},
         ])
 
+    def test_文本与文件解析结果和报错行号一致(self):
+        from 组合解析 import parse_combination_text
+        文本 = "# 注释\r\nmagpie group add g models=p/m\r\n\r\nmagpie claude opus group/g\r\n"
+        with tempfile.TemporaryDirectory() as 临时目录:
+            文件 = Path(临时目录) / "组合.txt"
+            _ = 文件.write_bytes(文本.encode("utf-8-sig"))
+            self.assertEqual(parse_combination_text(文本), parse_combination_file(文件))
+            错误文本 = 文本 + "magpie claude opus\r\n"
+            _ = 文件.write_bytes(错误文本.encode("utf-8-sig"))
+            with self.assertRaisesRegex(ValueError, "第 5 行") as 文件错误:
+                _ = parse_combination_file(文件)
+            with self.assertRaises(ValueError) as 文本错误:
+                _ = parse_combination_text(错误文本)
+            self.assertEqual(str(文本错误.exception), str(文件错误.exception))
+
     def test_CRLF文件照旧能解析(self):
         with tempfile.TemporaryDirectory() as 临时目录:
             文件 = Path(临时目录) / "组合.txt"
@@ -433,6 +468,19 @@ class 组合解析测试(unittest.TestCase):
                     self.assertIn(字样, 消息)
                 self.assertNotIn("测试密钥", 消息)
                 self.assertNotIn("不能显示", 消息)
+
+    def test_展示成员时短账号锁全部遮住长账号锁保留前四位(self):
+        from 组合解析 import redact_account_lock
+        for 原值, 展示 in (
+            ("p/m#x", "p/m#…"),
+            ("p/m#xyz", "p/m#…"),
+            ("p/m#demo", "p/m#…"),
+            ("p/m#demo5", "p/m#demo…"),
+            ("p/m#demo-account", "p/m#demo…"),
+            ("p/m", "p/m"),
+        ):
+            with self.subTest(原值=原值):
+                self.assertEqual(redact_account_lock(原值), 展示)
 
     def test_成员错误定位行命令和字段并遮住账号锁(self):
         with self.assertRaises(ValueError) as 异常:

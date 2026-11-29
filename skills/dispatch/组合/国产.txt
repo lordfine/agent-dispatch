@@ -20,6 +20,7 @@ magpie group add impl-strong models=<国产来源>/glm-5.3:high routing=order le
 magpie claude fable group/glm-main[1m]
 magpie claude opus group/glm-main[1m]
 magpie claude sonnet group/glm-fast[1m]
+# 切到别的组合（如 Codex 示例）时这一行不会被撤掉：那个文件里没写 subagent，subagent 还指着 glm-fast，除非那个组合文件里也写了这一行。
 magpie claude subagent group/glm-fast[1m]
 # haiku 档位直接指向 MiniMax，不经组
 magpie claude haiku <国产来源>/MiniMax-M3.1-Flash

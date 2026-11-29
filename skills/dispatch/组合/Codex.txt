@@ -24,12 +24,12 @@ magpie group add impl-strong models=<Codex来源>/gpt-6.1-sol:medium+high+xhigh 
 # fable：复杂票、非标准任务、前端设计。opus：普通实现，只在主模型不是 Opus 的会话里生效（Opus 主会话传 opus 会直接用 Opus 本身）。
 # sonnet：确定性的清单活、claude-handoff。subagent：没写 model 的子代理（如 general-purpose）的默认落点。
 # 2026-11-24 作者定：opus 指 GLM-5.4，sonnet 指 DeepSeek Flash，haiku 指 MiniMax，fable 指 impl-strong 组；主会话默认模型 deepseek-flash 由用户自设，组合不管。
-# 四个别名的 effort 现为 default（跟随调用方），11-24 起不再钉 medium。
+# 四个别名的推理档（*_effort 行）这里不写。不写不等于清掉：切换脚本只执行文件里有的行，原来钉过的档位还在；原来也没钉过时才跟随调用方（11-24 起不再钉 medium）。要清或要钉，手动执行。
 # 别名后面必须带值：只写别名不带值是写操作，会把 Claude Code 切出 magpie（11-24 已加 PreToolUse 钩子拦截）。
 magpie claude fable group/impl-strong
 magpie claude opus <国产来源>/glm-5.4
 magpie claude sonnet <国产来源>/deepseek-flash
-# subagent 不设：没写 model 的子代理（如 general-purpose）跟随主会话模型；派活一律用具名角色，避免落到主会话 Opus。
+# subagent 这里也不写，同样不会被清掉：切换脚本只执行文件里有的行，subagent 保持切换前的指向（比如从国产示例切过来时还指着 glm-fast）；此前也没设过时，没写 model 的子代理（如 general-purpose）才跟随主会话模型。派活一律用具名角色，避免落到主会话 Opus。
 # magpie claude subagent group/impl-lite
 # magpie claude subagent_effort medium
 # haiku 档位直接指向 MiniMax，不经组。Claude Code 自己生成标题、摘要等后台小活也走 haiku，不能指向 Codex，否则会挤占 Codex 每分钟请求名额。

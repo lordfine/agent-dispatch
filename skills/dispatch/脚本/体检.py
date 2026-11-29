@@ -68,15 +68,21 @@ def check_magpie(timeout: float) -> tuple[bool, str]:
 def check_combination(timeout: float) -> tuple[bool, str]:
     combination: Combination = load_current_combination(DISPATCH_ROOT)
     deadline = time.monotonic() + timeout
-    groups = parse_magpie_groups_output(run_command(["magpie", "groups"], timeout))
+    group_output = run_command(["magpie", "groups"], timeout)
+    if re.search(r"^no routing groups yet(?: ·|$)", group_output, re.MULTILINE):
+        groups = {}
+    else:
+        groups = parse_magpie_groups_output(group_output)
+        if not groups:
+            raise ValueError("无法解析 magpie 的组输出，需确认 CLI 输出格式")
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("组合一致检查超时")
     output = run_command(["magpie", "claude"], remaining)
-    aliases = parse_magpie_claude_output(output)
     # 别名都没单独设置时 magpie claude 只打印主模型一行，这是合法状态（2026-11-24 实测），交给比对报“未单独设置”，不当解析失败。
-    if not groups or "Claude Code" not in output:
-        raise ValueError("无法解析 magpie 的组或档位输出，需确认 CLI 输出格式")
+    if "Claude Code" not in output:
+        raise ValueError("无法解析 magpie 的档位输出，需确认 CLI 输出格式")
+    aliases = parse_magpie_claude_output(output)
     # group set 点到的组都交给比对：写了 models= 的在 member_specs 里，按成员比；没写的只查在不在。
     # 按文件顺序去重，报出来的先后才稳定。
     touched = dict.fromkeys(command["args"][0] for command in combination["commands"] if command["kind"] == "group set")
