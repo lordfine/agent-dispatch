@@ -67,8 +67,10 @@ def normalize_target(value: str) -> str:
     return value.strip().removesuffix("[1m]")
 
 
-COMBINATION_COMMAND = re.compile(r"magpie\s+(group\s+(?:rule\s+(?:add|rm)|add|set)|model\s+disable|claude)(?=\s|$)")
-COMBINATION_COMMAND_FAMILY = re.compile(r"magpie(?:\s+(?:group(?:\s+rule)?|model|claude))?(?=\s|$)")
+# 命令之间只认空格和制表符，和切换脚本的 shlex.split 一致。Python 的 \s 还认不换行空格、全角空格：
+# 那种行这里放行了，切换脚本却切不出 magpie 这个首词。行首行尾的空白两边都会先去掉，不受影响。
+COMBINATION_COMMAND = re.compile(r"magpie[ \t]+(group[ \t]+(?:rule[ \t]+(?:add|rm)|add|set)|model[ \t]+disable|claude)(?=[ \t]|$)")
+COMBINATION_COMMAND_FAMILY = re.compile(r"magpie(?:[ \t]+(?:group(?:[ \t]+rule)?|model|claude))?(?=[ \t]|$)")
 # 组行认的键（依据 magpie 0.1.4940 的 applyGroupPairs：group add 和 group set 共用，键名不分大小写）。
 # 每组第一个是正名，其余是别名。
 GROUP_FIELD_GROUPS = (
@@ -224,6 +226,13 @@ def parse_combination_file(path: Path) -> Combination:
                         raise ValueError(f"字段 {key} 重复{same}")
                     spellings[key] = written
                     options[key] = value
+                if kind == "group set":
+                    # id=、name= 改的是组的身份，而组合文件每次重放都会执行这一行，放进去下次就出问题（依据 magpie 源码，2026-11-29 核对）。
+                    # 两个都写时先报 id=。group add 的 id=、name= 是新组的标识和显示名，照旧允许。
+                    if "id" in options:
+                        raise ValueError("group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要改显示名，写在 group add 那一行的 name= 里；要改标识请手动执行")
+                    if "name" in options:
+                        raise ValueError("group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名写在 group add 那一行里")
                 if kind == "group add":
                     if "models" not in options:
                         raise ValueError("缺少 models 字段")

@@ -1,7 +1,7 @@
 # Codex 组合：Opus 主脑 + Codex 三个模型干活
 # 这是示例组合：先用 magpie providers 查到自己的来源 id，把 <Codex来源>、<国产来源>、<Claude来源> 换掉，复制到个人配置的 组合/ 下再改。
 # 2026-11-18 作者定：额度恢复后不用 fast，不优先 astra，强实现尽量用 sol；verify 也改为 sol 打头、astra 兜底。
-# 每行一条 magpie 命令；# 开头是注释。用 切换组合.py 应用。
+# 每行一条 magpie 命令；# 开头的整行是注释，行尾的 # 不算注释。用 切换组合.py 应用。
 # Codex 额度用完或账号不可用时，routing=order 会自动顺延到第二个成员。
 # 额度紧张时的降级办法：把 Astra 换成 Sol、Sol 换成 Terra，或把 :xhigh 改 :high、:high 改 :medium。
 # stays=turn：每轮新对话都从第一顺位 Codex 重新试，避免一次断网后长会话一直留在兜底模型（2026-11-06 实测 stays=auto 时约七成请求滞留 GLM）。

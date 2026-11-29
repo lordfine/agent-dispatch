@@ -79,9 +79,9 @@ Orca worker（要改代码、耗时长、要并行、要别的 agent；怎么起
 原生子代理的档位（2026-11-28、29 实测，依据 magpie 0.1.4940 源码）：一个请求最后按哪档发，从高到低是 成员上钉死的档位 → 组里带 `use-effort` 的规则 → 模型名后缀（`group/review:high` 这类）→ 调用方传的档位；都没有就不带，magpie 不补默认档。角色组分两种，示例 Codex 组合里都有（国产示例的角色都钉了档）：
 - 由调用方定档的组（research、review、diagnose）：Agent 工具调用时传 `effort` 就按传的发（review、diagnose 有“至少 high”的保底规则，传 medium 也按 high 发），不传用角色文件里的默认档，三个角色的默认档都实测生效。默认档和什么时候调：researcher 是 high，只查版本号、核实一条说法用 medium，选型对比和架构调研用 xhigh；reviewer 是 xhigh，中档票合起来的集成审查可以用 high，大档票和安全类不降；diagnoser 是 high，间歇性故障、几个嫌疑点要互相印证时用 xhigh。
 - 钉死的组（explore、extract、write、verify）：传什么都不起作用。要更强的脑子，改派 researcher 或 diagnoser。
-走 sonnet、fable 这类别名时，按 magpie 里该别名的 effort 发，调用方传的也会被覆盖。工作流的 `agent()` 把 `model` 写成带 levels 的角色组名（`group/impl` 等）再传 `effort`，会照传。Agent 工具的 `model` 只认别名，做不到这一点。细节见 `参考/组合与路由.md`。
+走 sonnet、fable 这类别名时：别名设了推理档（`magpie claude <别名>_effort <档>`）就按设的发，调用方传的不起作用；没设就跟随请求里带的档位，没带就不带。别名指向一个路由组时，优先级仍是 成员钉的档位 → 规则里的 `use-effort` → 别名的档位 → 请求里带的。工作流的 `agent()` 把 `model` 写成带 levels 的角色组名（`group/impl` 等）再传 `effort`，会照传。Agent 工具的 `model` 只认别名，做不到这一点。细节见 `参考/组合与路由.md`。
 
-并发上限、连跑和额度检查见个人配置。并行改代码时，每个 worker 使用独立工作区（仅 git 仓库）。订阅类来源（如 Codex）的每分钟请求上限按账号算、所有组共用，开多了主要在排队，见 `参考/组合与路由.md`。名额满的那一刻，带国产兜底的组（review、diagnose、impl 也算）会直接改派给兜底，按兜底钉的档位发，要的档位不起作用，也不报错；要审查一定落在主模型上，派之前先确认主模型的每分钟名额有余量。
+并发上限、连跑和额度检查见个人配置。并行改代码时，每个 worker 使用独立工作区（仅 git 仓库）。订阅类来源（如 Codex）的每分钟请求上限按账号算、所有组共用，开多了主要在排队，见 `参考/组合与路由.md`。名额满的那一刻，第一顺位是 Codex、后面还有另一个来源的成员的组，会直接改派给第二成员，按它钉的档位发，要的档位不起作用，也不报错（示例 Codex 组合里是 explore、extract、write；自己给 review、diagnose、impl 配了国产兜底的话也一样）。两个成员在同一个 Codex 账号上时（示例里 research、review、diagnose、impl 的第二成员是另一个 Codex 模型），名额满是排队等，不改派。要审查一定落在主模型上，派之前先确认主模型的每分钟名额有余量。
 
 ## 5. 任务说明（spec）怎么写
 

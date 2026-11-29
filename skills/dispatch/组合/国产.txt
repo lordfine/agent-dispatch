@@ -1,6 +1,6 @@
 # 国产组合：Opus 主脑 + GLM / MiniMax / DeepSeek 干活
 # 这是示例组合：先用 magpie providers 查到自己的来源 id，把 <Codex来源>、<国产来源>、<Claude来源> 换掉，复制到个人配置的 组合/ 下再改。
-# 每行一条 magpie 命令；# 开头是注释。用 切换组合.py 应用。
+# 每行一条 magpie 命令；# 开头的整行是注释，行尾的 # 不算注释。用 切换组合.py 应用。
 # 成员写法：供应商/模型[:推理档位][:fast]。写了档位就压过 agent 文件和调用方传的档位；
 # 档位一律限制在 medium 到 xhigh 之间。GLM 和 DeepSeek 只有 low/high/max，所以落到 GLM/DeepSeek 上一律钉 high。
 # impl、impl-strong 在 Codex 组合里写成 :medium+high+xhigh，由 --effort 在这三档里选。

@@ -1,5 +1,6 @@
 """组合文件与 CLI 展示格式的定向测试。"""
 
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,9 @@ from 组合解析 import Combination, CommandFailure, load_current_combination, 
     "weight": ("weights",),
     "pick": ("use",),
 }
+# 不换行空格、全角空格：Python 的 \s 算它们是空白，shlex 不认。写成 chr(...)，免得源码里藏着看不见的字符。
+不换行空格 = chr(0xA0)
+全角空格 = chr(0x3000)
 
 
 class 组合解析测试(unittest.TestCase):
@@ -67,6 +71,37 @@ class 组合解析测试(unittest.TestCase):
             "kind": "group set", "args": ["review", "stays=turn", "note=供审查使用"],
         })
 
+    def test_group_set里的id和name不适合放进组合文件所以拒绝(self):
+        for 键, 说明 in (
+            ("id", "group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要改显示名，写在 group add 那一行的 name= 里；要改标识请手动执行"),
+            ("name", "group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名写在 group add 那一行里"),
+        ):
+            # 正名和大小写混写都拒；写在最后、夹在别的字段后面、和 models 同在一行都拒。
+            for 写法 in (键, 键.upper(), 键.capitalize()):
+                for 行 in (
+                    f"magpie group set review {写法}=不能显示的新值",
+                    f'magpie group set review note="说明" {写法}=不能显示的新值',
+                    f"magpie group set review models=来源/模型 {写法}=不能显示的新值",
+                ):
+                    with self.subTest(行=行):
+                        with self.assertRaises(ValueError) as 异常:
+                            _ = self.解析文本(f"magpie group add review models=来源/初始\n{行}\n")
+                        消息 = str(异常.exception)
+                        self.assertEqual(消息, f"组合文件第 2 行（magpie group set）：{说明}")
+                        # 报错不带值。
+                        self.assertNotIn("不能显示", 消息)
+        # 两个同时出现时先报 id= 那条，不论书写顺序。
+        for 行 in ("magpie group set review id=不能显示的新值 name=不能显示的新值", "magpie group set review name=不能显示的新值 ID=不能显示的新值"):
+            with self.subTest(行=行):
+                with self.assertRaises(ValueError) as 异常:
+                    _ = self.解析文本(f"magpie group add review models=来源/初始\n{行}\n")
+                self.assertIn("id= 改的是组的标识", str(异常.exception))
+                self.assertNotIn("name= 改的是组的显示名", str(异常.exception))
+        # group add 里的 id=、name= 是新组的标识和显示名，照旧允许。
+        结果 = self.解析文本("magpie group add review id=新组的标识 name=新显示名 models=来源/模型\n")
+        self.assertEqual(结果["commands"][0], {"kind": "group add", "args": ["review", "id=新组的标识", "name=新显示名", "models=来源/模型"]})
+        self.assertEqual(结果["member_specs"]["review"], ["来源/模型"])
+
     def test_同一行重复字段报错而不是悄悄取最后一个(self):
         for 行, 命令, 字段 in (
             ("magpie group add review models=来源/甲 models=来源/乙", "magpie group add", "models"),
@@ -83,6 +118,9 @@ class 组合解析测试(unittest.TestCase):
         for 正名, 别名们 in 组键表.items():
             for 写法 in (正名, *别名们):
                 for 命令 in ("group add", "group set"):
+                    # group set 里的 id=、name= 每次重放都会出问题，解析器拒绝，由 test_group_set里的id和name… 专门管。
+                    if 正名 in ("id", "name") and 命令 == "group set":
+                        continue
                     with self.subTest(写法=写法, 命令=命令):
                         if 正名 == "models":
                             字段 = [f"{写法}=来源/模型:high,group/示例池"]
@@ -162,6 +200,14 @@ class 组合解析测试(unittest.TestCase):
                     # 写在 models（含别名）后面就通过，命令里保留原写法。
                     结果 = self.解析文本(f"magpie group add review {成员键}=来源/甲 {写法}=来源/甲\n")
                     self.assertEqual(结果["commands"][0]["args"], ["review", f"{成员键}=来源/甲", f"{写法}=来源/甲"])
+        # weight 的别名 weights 写在 models 前面同样报错，并注明它是 weight 的别名；写在后面就通过。
+        with self.assertRaises(ValueError) as 异常:
+            _ = self.解析文本("magpie group add review weights=来源/甲 models=来源/甲\n")
+        消息 = str(异常.exception)
+        for 字样 in ("第 1 行", "magpie group add", "weights 须写在 models 后面", "weights 是 weight 的别名"):
+            self.assertIn(字样, 消息)
+        self.assertNotIn("来源/", 消息)
+        self.assertEqual(self.解析文本("magpie group add review models=来源/甲 weights=来源/甲\n")["commands"][0]["args"], ["review", "models=来源/甲", "weights=来源/甲"])
         # 没有 models 时先报缺字段，不报顺序。
         with self.assertRaises(ValueError) as 异常:
             _ = self.解析文本("magpie group add review fast=来源/甲\n")
@@ -307,6 +353,61 @@ class 组合解析测试(unittest.TestCase):
                     _ = self.解析文本(行 + "\n")
                 self.assertEqual(str(异常.exception), 消息)
 
+    def test_magpie和子命令之间是不换行空格或全角空格时报不支持的命令(self):
+        # Python 的 \s 把不换行空格、全角空格也算空白，切换脚本的 shlex.split 只认 ASCII 空白：
+        # 这种行解析器不能放行，否则切换脚本切不出 magpie 这个首词。两边都拒。
+        for 空白 in (不换行空格, 全角空格):
+            行 = f"magpie{空白}group add review models=来源/模型"
+            with self.subTest(空白=空白):
+                self.assertNotEqual(shlex.split(行)[0], "magpie")
+                with self.assertRaises(ValueError) as 异常:
+                    _ = self.解析文本(行 + "\n")
+                self.assertEqual(str(异常.exception), "组合文件第 1 行：不支持的命令")
+
+    def test_命令内部用不换行空格或全角空格分隔也报不支持的命令(self):
+        # 子命令之间、子命令和组名之间、命令和参数之间都只认空格和制表符。
+        for 行, 标签 in (
+            (f"magpie group{不换行空格}add review models=来源/模型", "（magpie）"),
+            (f"magpie group{全角空格}set review note=测试值", "（magpie）"),
+            (f"magpie group rule{不换行空格}add review use=来源/模型 tokens=1", "（magpie group）"),
+            (f"magpie group rule rm{全角空格}review 1", "（magpie group rule）"),
+            (f"magpie group add{全角空格}review models=来源/模型", "（magpie group）"),
+            (f"magpie model{不换行空格}disable 来源/模型", "（magpie）"),
+            (f"magpie model disable{全角空格}来源/模型", "（magpie model）"),
+            (f"magpie claude{不换行空格}opus 来源/模型", "（magpie）"),
+        ):
+            with self.subTest(行=行):
+                with self.assertRaises(ValueError) as 异常:
+                    _ = self.解析文本(行 + "\n")
+                # 只报命令族，不回显参数。
+                self.assertEqual(str(异常.exception), f"组合文件第 1 行{标签}：不支持的命令")
+
+    def test_制表符分隔照旧能解析(self):
+        结果 = self.解析文本("magpie\tgroup\tadd\treview\tmodels=来源/模型:high\trouting=order\nmagpie\tgroup\trule\tadd\treview\tuse=来源/模型:high\ttokens=1\nmagpie\tclaude\topus\tgroup/review[1m]\n")
+        self.assertEqual(结果["commands"], [
+            {"kind": "group add", "args": ["review", "models=来源/模型:high", "routing=order"]},
+            {"kind": "group rule add", "args": ["review", "use=来源/模型:high", "tokens=1"]},
+            {"kind": "claude", "args": ["opus", "group/review[1m]"]},
+        ])
+
+    def test_行首行尾空白照旧能解析(self):
+        # 行首行尾的空白先去掉再认命令，全角空格、不换行空格在这里不算命令内部的分隔符。
+        结果 = self.解析文本(f"{全角空格} magpie group add review models=来源/模型:high \t\n{不换行空格}magpie model disable 来源/旧/*{不换行空格}\n")
+        self.assertEqual(结果["commands"], [
+            {"kind": "group add", "args": ["review", "models=来源/模型:high"]},
+            {"kind": "model disable", "args": ["来源/旧/*"]},
+        ])
+
+    def test_CRLF文件照旧能解析(self):
+        with tempfile.TemporaryDirectory() as 临时目录:
+            文件 = Path(临时目录) / "组合.txt"
+            文件.write_bytes("# 注释\r\nmagpie group add review models=来源/模型:high\r\nmagpie claude opus group/review\r\n".encode("utf-8"))
+            结果 = parse_combination_file(文件)
+        self.assertEqual(结果["commands"], [
+            {"kind": "group add", "args": ["review", "models=来源/模型:high"]},
+            {"kind": "claude", "args": ["opus", "group/review"]},
+        ])
+
     def test_规则条件保留引号里的空格和多个比较符(self):
         结果 = self.解析文本("\n".join([
             "magpie group add review models=group/示例池,来源/模型:high",
@@ -395,11 +496,14 @@ class 组合解析测试(unittest.TestCase):
                 self.assertEqual(load_current_combination(根 / "skill")["groups"], {"explore": ["个人/模型"]})
 
     def test_组合损坏不能当成空组合正常(self):
+        # 成员清单为空（models= 后面什么都没有）报的须是成员格式错误，并定位到行、命令、字段和第几个成员，
+        # 不是被别的错误提前拦下。
         with tempfile.TemporaryDirectory() as 临时目录:
             文件 = Path(临时目录) / "组合.txt"
             文件.write_text("magpie group add explore models=\n", encoding="utf-8")
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ValueError) as 异常:
                 parse_combination_file(文件)
+        self.assertEqual(str(异常.exception), "组合文件第 1 行（magpie group add）：models 第 1 个成员格式错误")
 
     def test_审查回归_清理再次超时关闭原始管道并继续后项(self):
         卡住 = Mock()
