@@ -2,7 +2,7 @@
 """切换派活组合：校验目标文件后逐行执行 magpie 命令，任何一行执行失败就停下并报错。
 
 Windows：python  "%USERPROFILE%\\.claude\\skills\\dispatch\\组合\\切换组合.py" Codex
-WSL：    python3 ~/.claude/skills/dispatch/组合/切换组合.py Codex
+WSL：    python3 <本技能目录>/组合/切换组合.py Codex      # 本技能目录是 bot 目录下的 skills/dispatch
 
 组合文件是 <组合名>.txt，每行一条 magpie 命令，# 开头是注释。先找个人配置目录（环境变量
 DISPATCH_CONFIG_DIR；默认 ~/.dispatch，那里还没有 config.toml 时用旧位置）下的 组合/，找不到再用本脚本同目录的示例组合；
