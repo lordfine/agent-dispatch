@@ -17,6 +17,7 @@ from pathlib import Path
 
 from 组合解析 import CommandFailure, Combination, config_root, load_config, load_current_combination, parse_magpie_claude_output, parse_magpie_claude_effort_output, parse_magpie_claude_main_model, parse_magpie_groups_output, redact_account_lock, run_cli, run_command, write_state
 from 生效配置 import load_effective_config
+from Codex速度档 import check_codex_speed_tier
 
 
 DISPATCH_ROOT = Path(__file__).resolve().parents[1]
@@ -280,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         print("汇总：配置错误，体检未执行")
         return 2
     timeout = config.get("检查超时秒", 30)
-    checks = [("派活配置", check_dispatch_config), ("magpie", optional_check("magpie", lambda: check_magpie(timeout))), ("组合一致", optional_check("magpie", lambda: check_combination(timeout))), ("Orca", optional_check("orca", lambda: check_orca(timeout)))]
+    checks = [("派活配置", check_dispatch_config), ("magpie", optional_check("magpie", lambda: check_magpie(timeout))), ("组合一致", optional_check("magpie", lambda: check_combination(timeout))), ("Orca", optional_check("orca", lambda: check_orca(timeout))), ("Codex 速度档", check_codex_speed_tier)]
     for environment in config.get("远程环境", []):
         checks.append((f"远程 {environment}", optional_check("orca", lambda name=environment: check_remote(name, timeout))))
     if not config.get("远程环境"):

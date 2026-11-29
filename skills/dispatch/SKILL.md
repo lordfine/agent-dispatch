@@ -40,7 +40,7 @@ Orca worker（要改代码、耗时长、要并行、要别的 agent；怎么起
 | 轻量实现者 | `--agent claude --model group/impl-lite` | 清单式的确定性活：固定清单的断言对齐、文案、字段替换、已定位的小修 |
 | 实现者 | `--agent claude --model group/impl` | 需求明确、范围清楚的实现；配 `--effort xhigh` 也能接难活 |
 | 高级实现者 | `--agent claude --model group/impl-strong` | 复杂、跨模块、需要判断的实现；组里放不放比 impl 更强的模型由个人组合决定，第一顺位和 impl 相同时就等于 impl 加高档 |
-| Codex 原生实现者 | `--agent codex --model <裸模型名>` | 只在需要 Codex 自己的工具链或做对比时用 |
+| Codex 原生实现者 | `--agent codex --model <裸模型名>` | 只在需要 Codex 自己的工具链或做对比时用；速度档是 Orca 启动会话时自己配的，命令里换不掉，派之前先看体检的“Codex 速度档”（`参考/Orca.md`） |
 | （手动） | `--model <用户指定的组名>` | 仅用户点名时 |
 | 守望者 | `--model haiku`（haiku 档位指向见组合文件） | 盯外部 agent 会话，只发“继续”，非上游原因的阻塞只报告不介入 |
 
