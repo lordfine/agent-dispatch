@@ -143,13 +143,28 @@ class 落点判定测试(unittest.TestCase):
         组合目录.mkdir()
         (组合目录 / "当前组合.txt").write_text("示例\n", encoding="utf-8")
         (组合目录 / "示例.txt").write_text("magpie group add g models=p/m\n", encoding="utf-8")
-        环境 = dict(os.environ, DISPATCH_CONFIG_DIR=str(根), PATH=str(根), PYTHONIOENCODING="gbk")
+        环境 = dict(
+            os.environ,
+            HOME=str(根),
+            USERPROFILE=str(根),
+            APPDATA=str(根 / "应用数据"),
+            XDG_CONFIG_HOME=str(根 / "应用配置"),
+            CODEX_HOME=str(根 / ".codex"),
+            DISPATCH_CONFIG_DIR=str(根),
+            DISPATCH_ORCA_STATE_DB="",
+            ORCA_CLI_COMMAND="",
+            ORCA_DEV_REPO_ROOT="",
+            PATH=str(根),
+            PYTHONIOENCODING="gbk",
+        )
         注入代码 = r"""
 import runpy
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 目录, 注入异常, 脚本, *参数 = sys.argv[1:]
+assert Path.home().resolve() == Path.cwd().resolve()
 sys.path.insert(0, 目录)
 sys.argv = [脚本, *参数]
 输出 = {
@@ -174,7 +189,7 @@ with patch("shutil.which", side_effect=lambda 名字: 名字 if 名字 == "magpi
             )
 
         for 文件名, 参数, 退出码, 提示 in (
-            ("体检.py", [], 0, "项正常"),
+            ("体检.py", [], 1, "✗ Orca：v4 需要 Orca，没装"),
             ("落点检查.py", ["--不通知"], 0, "落点正常"),
             ("落点检查.py", ["--precheck", "--不通知"], 1, "落点正常"),
         ):
@@ -186,6 +201,11 @@ with patch("shutil.which", side_effect=lambda 名字: 名字 if 名字 == "magpi
                 self.assertNotIn("UnicodeEncodeError", 标准输出 + 标准错误)
                 self.assertNotIn("Traceback", 标准输出 + 标准错误)
                 self.assertIn(提示, 标准输出)
+                if 文件名 == "体检.py":
+                    self.assertIn("✗ bot 技能：还没有 bot 装过派活技能", 标准输出)
+                    self.assertIn("✗ 主 bot 模型：没查到：没有 Claude 或 Codex bot", 标准输出)
+                    self.assertIn("✓ 旧技能副本：没有全局派活技能旧副本", 标准输出)
+                    self.assertIn("✓ Codex 速度档：没找到 Orca 的状态库，跳过", 标准输出)
         for 文件名 in ("体检.py", "落点检查.py"):
             with self.subTest(未捕获异常=文件名):
                 结果 = 运行入口(文件名, 注入异常="是")
