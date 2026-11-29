@@ -1,10 +1,13 @@
-"""双宿主安装器：所有写入限定在临时家目录。"""
+"""在临时家目录验证 Orca bot 技能和双宿主角色安装。"""
 import contextlib
+from datetime import datetime
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -15,6 +18,13 @@ from unittest.mock import patch
 assert 规格 is not None and 规格.loader is not None
 安装 = importlib.util.module_from_spec(规格)
 规格.loader.exec_module(安装)
+
+片段匹配 = re.search(
+    rb"(?m)^<!-- dispatch:begin [^\r\n]+\r?\n[\s\S]+?^<!-- dispatch:end -->",
+    (根 / "SOUL片段.md").read_bytes(),
+)
+assert 片段匹配 is not None
+SOUL片段 = 片段匹配[0].replace(b"\r\n", b"\n")
 
 只读前言 = "本角色只读：不修改、新建或删除任何文件，不改任何配置，不 commit、不 push；结论直接写在回复里交回。主会话会在派你前后各看一次 git status，出现新改动会当作违规上报。"
 可写前言 = "只写任务明确指定的输出路径，不改别的文件和配置，不 commit、不 push。"
@@ -31,6 +41,7 @@ class 安装测试(unittest.TestCase):
         self.addCleanup(self.临时.cleanup)
         self.家 = Path(self.临时.name) / "家"
         self.家.mkdir()
+        self.bot = self.建bot("测试bot", "测试 bot")
         self.环境 = patch.dict(os.environ, {}, clear=False)
         self.环境.start()
         self.addCleanup(self.环境.stop)
@@ -41,14 +52,251 @@ class 安装测试(unittest.TestCase):
         self.addCleanup(self.命令.stop)
 
     def 跑(self, *参数, 用家目录=True):
+        return self.运行("--bot", "测试 bot", *参数, 用家目录=用家目录)
+
+    def 运行(self, *参数, 用家目录=True):
         输出 = io.StringIO()
         with patch.object(Path, "home", return_value=self.家), contextlib.redirect_stdout(输出):
             码 = 安装.main([*(["--家目录", str(self.家)] if 用家目录 else []), *参数])
         return 码, 输出.getvalue()
 
+    def 建bot(self, 目录名, 名字, agent="claude-code"):
+        目录 = self.家 / ".orca/bots" / 目录名
+        目录.mkdir(parents=True)
+        (目录 / "bot.json").write_text(
+            json.dumps({"name": 名字, "agent": agent}, ensure_ascii=False),
+            encoding="utf-8", newline="\n",
+        )
+        return 目录
+
+    def test_按名字优先并按目录名补找且可重复选择(self):
+        self.建bot("目标名称", "未选中的 bot")
+        名字目标 = self.建bot("按名字", "目标名称")
+        目录目标 = self.建bot("按目录", "另一位 bot", "codex")
+        码, 输出 = self.运行("--宿主", "claude-code", "--演练", "--bot", "目标名称", "--bot", "按目录", "--bot", "按名字")
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(输出.count(f"bot {名字目标.name}"), 1)
+        self.assertEqual(输出.count(f"bot {目录目标.name}"), 1)
+        self.assertNotIn("未选中的 bot", 输出)
+
+    def test_未知bot列出已有bot并保持文件树(self):
+        self.建bot("demo", "示例队长", "codex")
+        前 = 快照(self.家)
+        码, 输出 = self.运行("--宿主", "both", "--bot", "示例队长", "--bot", "不存在")
+        self.assertEqual(码, 2)
+        for 片段 in ("不存在", "示例队长", "codex", "demo"):
+            self.assertIn(片段, 输出)
+        self.assertEqual(快照(self.家), 前)
+
+    def test_无目标列出用法并保持文件树(self):
+        self.建bot("demo", "示例队长", "codex")
+        前 = 快照(self.家)
+        码, 输出 = self.运行("--宿主", "both")
+        self.assertEqual(码, 2)
+        for 片段 in ("示例队长", "--bot", "--全部bot"):
+            self.assertIn(片段, 输出)
+        self.assertEqual(快照(self.家), 前)
+
+    def test_无Orca目录退出2并保持文件树(self):
+        self.家 = Path(self.临时.name) / "无Orca"
+        self.家.mkdir()
+        码, 输出 = self.运行("--宿主", "both")
+        self.assertEqual(码, 2)
+        self.assertIn("v4 需要 Orca", 输出)
+        self.assertEqual(快照(self.家), {})
+
+    def test_全部bot没有装过的目标时提示用bot(self):
+        self.建bot("demo", "示例队长")
+        前 = 快照(self.家)
+        码, 输出 = self.运行("--宿主", "both", "--全部bot")
+        self.assertEqual(码, 2)
+        self.assertIn("--bot", 输出)
+        self.assertEqual(快照(self.家), 前)
+
+    def test_技能装进bot并写含版本提交和时间的安装信息(self):
+        目录 = self.建bot("demo", "示例队长")
+        码, 输出 = self.运行("--bot", "示例队长", "--宿主", "both")
+        self.assertEqual(码, 0, 输出)
+        self.assertIn("从这个 bot 的下一个新聊天起生效", 输出)
+        技能根 = 目录 / "skills"
+        self.assertEqual({p.name for p in 技能根.iterdir()}, {"dispatch", "dispatch-feedback", "dispatch-retro"})
+        for 名 in ("dispatch", "dispatch-feedback", "dispatch-retro"):
+            self.assertEqual((技能根 / 名 / "SKILL.md").read_bytes(), (根 / "skills" / 名 / "SKILL.md").read_bytes())
+        self.assertIn("allow_implicit_invocation: false", (技能根 / "dispatch-retro/agents/openai.yaml").read_text(encoding="utf-8"))
+        信息 = json.loads((技能根 / "dispatch/安装信息.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(信息), {"版本", "提交", "时间"})
+        self.assertEqual(信息["版本"], "4.0.0")
+        try:
+            提交 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=根, stderr=subprocess.DEVNULL, text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            提交 = None
+        self.assertEqual(信息["提交"], 提交)
+        datetime.fromisoformat(信息["时间"])
+        self.assertFalse((self.家 / ".claude/skills").exists())
+        self.assertFalse((self.家 / ".agents/skills").exists())
+
+    def test_已有bot技能整目录备份后替换(self):
+        目录 = self.建bot("demo", "示例队长")
+        旧技能 = 目录 / "skills/dispatch"
+        (旧技能 / "子目录").mkdir(parents=True)
+        (旧技能 / "SKILL.md").write_bytes(b"old skill\n")
+        (旧技能 / "子目录/旧.txt").write_bytes(b"keep me\n")
+        原技能 = 快照(旧技能)
+        码, 输出 = self.运行("--bot", "示例队长", "--宿主", "claude-code")
+        self.assertEqual(码, 0, 输出)
+        备份, = (self.家 / ".dispatch/备份").glob("*-安装前/bots/demo/skills/dispatch")
+        self.assertEqual(快照(备份), 原技能)
+        self.assertEqual((旧技能 / "SKILL.md").read_bytes(), (根 / "skills/dispatch/SKILL.md").read_bytes())
+        self.assertFalse((旧技能 / "子目录").exists())
+
+    def test_旧全局技能默认保留且可移入备份(self):
+        目录 = self.建bot("demo", "示例队长")
+        全局 = (".claude/skills", ".agents/skills")
+        for 标签 in 全局:
+            for 名 in ("dispatch", "dispatch-feedback", "dispatch-retro", "用户技能"):
+                旧 = self.家 / 标签 / 名
+                旧.mkdir(parents=True)
+                (旧 / "SKILL.md").write_bytes(b"legacy\n")
+        前 = {标签: 快照(self.家 / 标签) for 标签 in 全局}
+        参数 = ("--bot", "示例队长", "--宿主", "claude-code")
+        码, 输出 = self.运行(*参数)
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(输出.count("--清理旧技能"), 1)
+        self.assertEqual(输出.count("发现旧全局技能"), 1)
+        self.assertIn("继续读到", 输出)
+        列出的行 = {行.strip() for 行 in 输出.split("--清理旧技能", 1)[0].splitlines()}
+        for 标签 in 全局:
+            for 名 in ("dispatch", "dispatch-feedback", "dispatch-retro"):
+                self.assertIn(str(self.家 / 标签 / 名), 列出的行)
+        self.assertEqual({标签: 快照(self.家 / 标签) for 标签 in 全局}, 前)
+        码, 清理输出 = self.运行(*参数, "--清理旧技能")
+        self.assertEqual(码, 0, 清理输出)
+        for 内容 in (输出, 清理输出):
+            self.assertEqual(内容.count("自动化或脚本"), 1)
+            self.assertIn("python ~/.claude/skills/dispatch/脚本/落点检查.py --precheck", 内容)
+            self.assertIn(str(目录 / "skills/dispatch"), 内容)
+            self.assertIn("否则清理后会跑不起来", 内容)
+        for 标签 in 全局:
+            self.assertEqual({p.name for p in (self.家 / 标签).iterdir()}, {"用户技能"})
+            备份, = (self.家 / ".dispatch/备份").glob(f"*-安装前/{标签}")
+            for 名 in ("dispatch", "dispatch-feedback", "dispatch-retro"):
+                self.assertEqual((备份 / 名 / "SKILL.md").read_bytes(), b"legacy\n")
+                self.assertTrue((目录 / "skills" / 名 / "SKILL.md").is_file())
+
+    def test_SOUL无片段先预览再追加及已是最新(self):
+        SOUL = self.bot / "SOUL.md"
+        原文 = "项目约定\r\n用自己的规则".encode("utf-8")
+        SOUL.write_bytes(原文)
+        参数 = ("--宿主", "claude-code")
+        码, 输出 = self.跑(*参数)
+        self.assertEqual(码, 0, 输出)
+        self.assertIn(SOUL片段.decode("utf-8"), 输出)
+        self.assertEqual(SOUL.read_bytes(), 原文)
+        码, 输出 = self.跑(*参数, "--写SOUL")
+        self.assertEqual(码, 0, 输出)
+        self.assertIn(SOUL片段.decode("utf-8"), 输出)
+        self.assertEqual(SOUL.read_bytes(), 原文 + b"\n\n" + SOUL片段 + b"\n")
+        备份, = (self.家 / ".dispatch/备份").glob("*/bots/测试bot/SOUL.md")
+        self.assertEqual(备份.read_bytes(), 原文)
+        码, 输出 = self.跑(*参数, "--写SOUL")
+        self.assertEqual(码, 0, 输出)
+        self.assertIn("SOUL 片段已是最新", 输出)
+        self.assertEqual(SOUL.read_bytes(), 原文 + b"\n\n" + SOUL片段 + b"\n")
+        self.assertEqual(list((self.家 / ".dispatch/备份").glob("*/bots/测试bot/SOUL.md")), [备份])
+
+    def test_同秒开始的两次安装各自保留SOUL原件(self):
+        SOUL = self.bot / "SOUL.md"
+        原文们 = ["第一次的原文\n", "第二次的原文\n"]
+        with patch.object(安装.time, "strftime", return_value="20260101-000000"):
+            安装批次 = [安装.安装器(self.家, False), 安装.安装器(self.家, False)]
+            with contextlib.redirect_stdout(io.StringIO()):
+                for 批次, 原文 in zip(安装批次, 原文们):
+                    SOUL.write_text(原文, encoding="utf-8", newline="\n")
+                    批次.处理SOUL(self.bot, SOUL片段.decode("utf-8"), True)
+        备份们 = sorted(备份.read_text(encoding="utf-8") for 备份 in (self.家 / ".dispatch/备份").rglob("SOUL.md"))
+        self.assertEqual(备份们, 原文们)
+
+    def test_后续技能替换失败后整组恢复且旧安装信息不变(self):
+        技能根 = self.bot / "skills"
+        原重命名 = Path.rename
+        旧安装信息 = '{"版本": "3.0.0", "提交": null}\n'
+        for 失败技能 in ("dispatch-retro", "dispatch-feedback"):
+            for 有旧版本 in (False, True):
+                with self.subTest(失败技能=失败技能, 有旧版本=有旧版本):
+                    技能根.mkdir(exist_ok=True)
+                    if 有旧版本:
+                        for 名 in 安装.技能列表:
+                            旧技能 = 技能根 / 名
+                            旧技能.mkdir(exist_ok=True)
+                            (旧技能 / "SKILL.md").write_text(f"旧版 {名}\n", encoding="utf-8", newline="\n")
+                        (技能根 / "dispatch/安装信息.json").write_text(旧安装信息, encoding="utf-8", newline="\n")
+                    原技能 = 快照(技能根)
+                    安装信息出现 = []
+
+                    def 替换(路径, 目标):
+                        if 路径.parent.parent == 技能根 and 目标 == 技能根 / 失败技能:
+                            安装信息出现.append((技能根 / "dispatch/安装信息.json").exists())
+                            raise PermissionError("模拟替换失败")
+                        return 原重命名(路径, 目标)
+
+                    with patch.object(Path, "rename", 替换), self.assertRaisesRegex(PermissionError, "模拟替换失败"):
+                        self.跑("--宿主", "claude-code")
+                    回滚完整 = 快照(技能根) == 原技能
+                    安装.shutil.rmtree(技能根)
+                    self.assertEqual((回滚完整, 安装信息出现), (True, [False]))
+
+    def test_SOUL不存在时只在要求写入后新建(self):
+        SOUL = self.bot / "SOUL.md"
+        self.assertEqual(self.跑("--宿主", "claude-code")[0], 0)
+        self.assertFalse(SOUL.exists())
+        self.assertEqual(self.跑("--宿主", "claude-code", "--写SOUL")[0], 0)
+        self.assertEqual(SOUL.read_bytes(), SOUL片段 + b"\n")
+
+    def test_SOUL旧片段预览统一diff且替换保留标记外字节(self):
+        SOUL = self.bot / "SOUL.md"
+        前缀 = "自定义规则  \r\n\r\n".encode("utf-8")
+        旧段 = b"<!-- dispatch:begin 3.0.0 -->\r\nold rule\r\n<!-- dispatch:end -->"
+        后缀 = "\r\n末尾规则\n\t无末尾换行".encode("utf-8")
+        SOUL.write_bytes(前缀 + 旧段 + 后缀)
+        码, 输出 = self.跑("--宿主", "claude-code")
+        self.assertEqual(码, 0, 输出)
+        for 行 in ("--- ", "+++ ", "@@ ", "-old rule", "+<!-- dispatch:begin 4.0.0 -->"):
+            self.assertIn(行, 输出)
+        self.assertEqual(SOUL.read_bytes(), 前缀 + 旧段 + 后缀)
+        码, 输出 = self.跑("--宿主", "claude-code", "--写SOUL")
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(SOUL.read_bytes(), 前缀 + SOUL片段 + 后缀)
+        备份, = (self.家 / ".dispatch/备份").glob("*/bots/测试bot/SOUL.md")
+        self.assertEqual(备份.read_bytes(), 前缀 + 旧段 + 后缀)
+
+    def test_SOUL标记残缺跳过该片段并继续其他bot(self):
+        残缺 = self.建bot("残缺", "半段")
+        双开始 = self.建bot("重复", "两段")
+        原文们 = (b"<!-- dispatch:begin 3.0.0 -->\n", b"<!-- dispatch:begin 3.0.0 -->\n" * 2 + b"<!-- dispatch:end -->\n")
+        for 目录, 原文 in zip((残缺, 双开始), 原文们):
+            (目录 / "SOUL.md").write_bytes(原文)
+        码, 输出 = self.运行("--bot", "半段", "--bot", "两段", "--bot", "测试 bot", "--宿主", "claude-code", "--写SOUL")
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(输出.count("标记残缺"), 2)
+        for 目录, 原文 in zip((残缺, 双开始), 原文们):
+            self.assertEqual((目录 / "SOUL.md").read_bytes(), 原文)
+            self.assertTrue((目录 / "skills/dispatch/SKILL.md").is_file())
+        self.assertEqual((self.bot / "SOUL.md").read_bytes(), SOUL片段 + b"\n")
+        self.assertFalse((self.家 / ".dispatch/备份").exists())
+
+    def test_全部bot只升级有技能或有片段的bot(self):
+        技能bot = self.建bot("有技能", "技能 bot")
+        片段bot = self.建bot("有片段", "片段 bot", "codex")
+        (技能bot / "skills/dispatch").mkdir(parents=True)
+        (片段bot / "SOUL.md").write_bytes(SOUL片段 + b"\n")
+        未安装 = 快照(self.bot)
+        码, 输出 = self.运行("--全部bot", "--宿主", "claude-code")
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(快照(self.bot), 未安装)
+        for 目录 in (技能bot, 片段bot):
+            self.assertTrue((目录 / "skills/dispatch/安装信息.json").is_file())
+
     def 核对codex(self):
-        self.assertEqual({p.name for p in (self.家 / ".agents/skills").iterdir()}, set(安装.技能列表))
-        self.assertIn("allow_implicit_invocation: false", (self.家 / ".agents/skills/dispatch-retro/agents/openai.yaml").read_text(encoding="utf-8"))
         文件们 = list((self.家 / ".codex/agents").glob("*.toml"))
         self.assertEqual(len(文件们), 7)
         for 文件 in 文件们:
@@ -73,8 +321,7 @@ class 安装测试(unittest.TestCase):
         self.assertEqual(self.跑("--宿主", "claude-code")[0], 0)
         for 文件 in (根 / "agents").glob("*.md"):
             self.assertEqual((self.家 / ".claude/agents" / 文件.name).read_bytes(), 文件.read_bytes())
-        for 名 in 安装.技能列表:
-            self.assertTrue(安装.目录相同(根 / "skills" / 名, self.家 / ".claude/skills" / 名))
+        self.assertFalse((self.家 / ".claude/skills").exists())
         for 名 in (".codex", ".agents", ".dispatch"):
             self.assertFalse((self.家 / 名).exists())
 
@@ -83,8 +330,8 @@ class 安装测试(unittest.TestCase):
         旧.mkdir(parents=True)
         (旧 / "保留.txt").write_text("保留", encoding="utf-8")
         self.跑("--宿主", "claude-code")
-        目标 = self.家 / ".claude/skills/dispatch/旧.txt"
-        目标.write_text("旧技能", encoding="utf-8")
+        目标 = self.bot / "skills/dispatch/旧.txt"
+        目标.write_text("旧技能", encoding="utf-8", newline="\n")
         原配置 = 快照(旧)
         码, 输出 = self.跑("--宿主", "claude-code")
         self.assertEqual(码, 0)
@@ -117,6 +364,20 @@ class 安装测试(unittest.TestCase):
                 if len(工具) == 2:
                     self.assertIn("要同时给 Codex 装，加 --宿主 both", 输出)
 
+    def test_缺Orca或magpie时只警告且角色照装(self):
+        情况 = ((set(), "orca、magpie"), ({"orca"}, "magpie"), ({"magpie"}, "orca"), ({"orca", "magpie"}, None))
+        for 序号, (工具, 缺少) in enumerate(情况):
+            with self.subTest(工具=工具), patch.object(安装.shutil, "which", side_effect=lambda 名: 名 if 名 in 工具 else None):
+                self.家 = Path(self.临时.name) / f"工具检测-{序号}"
+                self.建bot("测试bot", "测试 bot")
+                码, 输出 = self.跑("--宿主", "claude-code")
+                self.assertEqual(码, 0, 输出)
+                self.assertNotIn("按现有工具能用到", 输出)
+                self.assertNotIn("WSL 或远程执行机", 输出)
+                警告 = [行 for 行 in 输出.splitlines() if "v4 需要 Orca 和 magpie" in 行]
+                self.assertEqual(警告, [f"警告：v4 需要 Orca 和 magpie，没装 {缺少}"] if 缺少 else [])
+                self.assertEqual(len(list((self.家 / ".claude/agents").glob("*.md"))), 7)
+
     def test_桌面版目录也可自动判断(self):
         (self.家 / ".codex").mkdir()
         self.assertIn("宿主：codex", self.跑("--演练")[1])
@@ -130,19 +391,31 @@ class 安装测试(unittest.TestCase):
                 self.assertEqual(self.跑("--宿主", 宿主, "--演练", "--覆盖agent")[0], 0)
                 self.assertEqual(快照(self.家), 前)
         self.跑("--宿主", "both")
-        (self.家 / ".codex/agents/reviewer.toml").write_text("旧角色", encoding="utf-8")
+        (self.家 / ".codex/agents/reviewer.toml").write_text("旧角色", encoding="utf-8", newline="\n")
+        (self.bot / "SOUL.md").write_bytes(b"<!-- dispatch:begin 3.0.0 -->\nold\n<!-- dispatch:end -->\n")
+        旧技能 = self.家 / ".agents/skills/dispatch"
+        旧技能.mkdir(parents=True)
+        (旧技能 / "SKILL.md").write_bytes(b"legacy\n")
         前 = 快照(self.家)
-        self.跑("--宿主", "both", "--演练", "--覆盖agent")
+        码, 输出 = self.跑("--宿主", "both", "--演练", "--覆盖agent", "--清理旧技能", "--写SOUL")
+        self.assertEqual(码, 0, 输出)
+        for 操作 in ("安装 bots/测试bot/skills/dispatch", "写入 bots/测试bot/SOUL.md", str(旧技能), "Codex agents/reviewer.toml"):
+            self.assertIn(操作, 输出)
+        self.assertIn(f"[演练] 备份 {self.bot / 'SOUL.md'} →", 输出)
         self.assertEqual(快照(self.家), 前)
 
-    def test_重复安装不改文件不建备份(self):
+    def test_重复安装不改角色和个人配置也不备份角色(self):
         self.跑("--宿主", "both")
-        前 = 快照(self.家)
+        目录们 = [self.家 / ".claude/agents", self.家 / ".codex/agents"]
+        前 = [快照(目录) for 目录 in 目录们]
+        配置 = self.家 / ".dispatch/config.toml"
+        原配置 = 配置.read_bytes()
         码, 输出 = self.跑("--宿主", "both")
         self.assertEqual(码, 0)
-        self.assertEqual(快照(self.家), 前)
-        self.assertFalse((self.家 / ".dispatch/备份").exists())
-        self.assertGreaterEqual(输出.count("已是最新，跳过"), 20)
+        self.assertEqual([快照(目录) for 目录 in 目录们], 前)
+        self.assertEqual(配置.read_bytes(), 原配置)
+        self.assertFalse(list((self.家 / ".dispatch/备份").glob("*/.*/agents")))
+        self.assertEqual(输出.count("已是最新，跳过"), 14)
 
     def test_角色保留覆盖备份和无关角色(self):
         目录 = self.家 / ".codex/agents"
@@ -162,6 +435,7 @@ class 安装测试(unittest.TestCase):
         for 条件 in ("旧目录", "环境", "新文件"):
             with self.subTest(条件=条件), tempfile.TemporaryDirectory() as 临时:
                 self.家 = Path(临时)
+                self.建bot("测试bot", "测试 bot")
                 if 条件 == "旧目录":
                     (self.家 / ".claude/派活配置").mkdir(parents=True)
                 elif 条件 == "环境":
@@ -270,7 +544,7 @@ class 安装测试(unittest.TestCase):
         self.跑("--宿主", "codex")
         self.assertEqual(len(list((self.家 / ".codex/agents").glob("*.toml"))), 7)
 
-    def test_假仓库特殊正文转义(self):
+    def test_假仓库没有Git提交且保留特殊正文转义(self):
         假 = Path(self.临时.name) / "假仓库"
         (假 / "agents").mkdir(parents=True)
         正文 = '  正文 """ 和 ' + "'''" + ' 路径 C:\\目录\\文件\n末尾\n'
@@ -279,8 +553,20 @@ class 安装测试(unittest.TestCase):
             (假 / "skills" / 名).mkdir(parents=True)
         (假 / "skills/dispatch/模板").mkdir()
         (假 / "skills/dispatch/模板/个人配置-Codex默认.toml").write_text("version = 1\n", encoding="utf-8")
-        with patch.object(安装, "仓库", 假):
-            self.跑("--宿主", "codex")
+        (假 / "SOUL片段.md").write_text(
+            "<!-- dispatch:begin 9.8.7 -->\n假仓库的片段\n<!-- dispatch:end -->\n",
+            encoding="utf-8", newline="\n",
+        )
+        with (
+            patch.object(安装, "仓库", 假),
+            patch.object(安装.subprocess, "check_output", side_effect=subprocess.CalledProcessError(128, "git")) as 查提交,
+        ):
+            self.assertEqual(self.跑("--宿主", "codex")[0], 0)
+        查提交.assert_called_once()
+        self.assertEqual(查提交.call_args.kwargs["cwd"], 假)
+        信息 = json.loads((self.bot / "skills/dispatch/安装信息.json").read_text(encoding="utf-8"))
+        self.assertEqual(信息["版本"], "9.8.7")
+        self.assertIsNone(信息["提交"])
         数据 = tomllib.loads((self.家 / ".codex/agents/假角色.toml").read_text(encoding="utf-8"))
         self.assertEqual(数据["developer_instructions"], 只读前言 + "\n\n" + 正文)
         self.assertEqual(数据["description"], "说明: 值（含：冒号）")

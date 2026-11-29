@@ -77,6 +77,27 @@ class 落点判定测试(unittest.TestCase):
         self.assertIn("共 11 次", 问题[1]["message"])
         self.assertNotIn("失败", str(问题))
 
+    def test_后备池组的底层模型属于角色组(self):
+        行 = [{"requested_model": "group/review", "provider": "p", "served_model": "池模型", "status": "200"}]
+        组合 = {"review": ["p/主模型", "group/外层池"], "外层池": ["group/内层池"], "内层池": ["p/池模型:high"]}
+        self.assertEqual(analyze_usage(行, 组合), [])
+
+    def test_第一顺位池中的不同模型均算第一顺位且防环(self):
+        行 = [{"requested_model": "group/review", "provider": "p", "served_model": 名, "status": "200"}
+              for 名 in ["主甲"] * 4 + ["主乙"] * 3 + ["备"] * 4]
+        组合 = {"review": ["group/主池", "p/备"], "主池": ["group/review", "p/主甲:high", "group/内层池"],
+              "内层池": ["p/主乙:medium", "group/主池"]}
+        问题 = analyze_usage(行, 组合)
+        self.assertEqual([项["type"] for 项 in 问题], ["fallback_ratio"])
+        self.assertIn("非第一顺位 4 次（36.4%", 问题[0]["message"])
+
+    def test_有池组时仍报告真正的组外模型(self):
+        行 = [{"requested_model": "group/review", "provider": "p", "served_model": 名, "status": "200"} for 名 in ("池模型", "组外")]
+        组合 = {"review": ["group/主池"], "主池": ["p/池模型:high"]}
+        self.assertEqual(analyze_usage(行, 组合), [
+            {"type": "out_of_group", "group": "review", "message": "落点异常：组 review 落到组外成员 p/组外（1 次）"},
+        ])
+
     def test_请求数和占比阈值均严格大于(self):
         行 = list(csv.DictReader(io.StringIO("requested_model,provider,model,status\n" + "group/a,p,备,200\n" * 3 + "group/a,p,主,200\n" * 7)))
         self.assertEqual(analyze_usage(行, {"a": ["p/主", "p/备"]}), [])
@@ -122,13 +143,28 @@ class 落点判定测试(unittest.TestCase):
         组合目录.mkdir()
         (组合目录 / "当前组合.txt").write_text("示例\n", encoding="utf-8")
         (组合目录 / "示例.txt").write_text("magpie group add g models=p/m\n", encoding="utf-8")
-        环境 = dict(os.environ, DISPATCH_CONFIG_DIR=str(根), PATH=str(根), PYTHONIOENCODING="gbk")
+        环境 = dict(
+            os.environ,
+            HOME=str(根),
+            USERPROFILE=str(根),
+            APPDATA=str(根 / "应用数据"),
+            XDG_CONFIG_HOME=str(根 / "应用配置"),
+            CODEX_HOME=str(根 / ".codex"),
+            DISPATCH_CONFIG_DIR=str(根),
+            DISPATCH_ORCA_STATE_DB="",
+            ORCA_CLI_COMMAND="",
+            ORCA_DEV_REPO_ROOT="",
+            PATH=str(根),
+            PYTHONIOENCODING="gbk",
+        )
         注入代码 = r"""
 import runpy
 import sys
+from pathlib import Path
 from unittest.mock import patch
 
 目录, 注入异常, 脚本, *参数 = sys.argv[1:]
+assert Path.home().resolve() == Path.cwd().resolve()
 sys.path.insert(0, 目录)
 sys.argv = [脚本, *参数]
 输出 = {
@@ -153,7 +189,7 @@ with patch("shutil.which", side_effect=lambda 名字: 名字 if 名字 == "magpi
             )
 
         for 文件名, 参数, 退出码, 提示 in (
-            ("体检.py", [], 0, "项正常"),
+            ("体检.py", [], 1, "✗ Orca：v4 需要 Orca，没装"),
             ("落点检查.py", ["--不通知"], 0, "落点正常"),
             ("落点检查.py", ["--precheck", "--不通知"], 1, "落点正常"),
         ):
@@ -165,6 +201,11 @@ with patch("shutil.which", side_effect=lambda 名字: 名字 if 名字 == "magpi
                 self.assertNotIn("UnicodeEncodeError", 标准输出 + 标准错误)
                 self.assertNotIn("Traceback", 标准输出 + 标准错误)
                 self.assertIn(提示, 标准输出)
+                if 文件名 == "体检.py":
+                    self.assertIn("✗ bot 技能：还没有 bot 装过派活技能", 标准输出)
+                    self.assertIn("✗ 主 bot 模型：没查到：没有 Claude 或 Codex bot", 标准输出)
+                    self.assertIn("✓ 旧技能副本：没有全局派活技能旧副本", 标准输出)
+                    self.assertIn("✓ Codex 速度档：没找到 Orca 的状态库，跳过", 标准输出)
         for 文件名 in ("体检.py", "落点检查.py"):
             with self.subTest(未捕获异常=文件名):
                 结果 = 运行入口(文件名, 注入异常="是")
@@ -177,6 +218,61 @@ with patch("shutil.which", side_effect=lambda 名字: 名字 if 名字 == "magpi
 
 
 class 通知去重测试(unittest.TestCase):
+    def test_precheck组合错误通知按固定键和配置间隔去重(self):
+        根 = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (根 / "检查配置.json").write_text('{"落点检查":{"通知间隔秒":60}}', encoding="utf-8")
+        组合目录 = 根 / "组合"
+        组合目录.mkdir()
+        (组合目录 / "当前组合.txt").write_text("示例\n", encoding="utf-8")
+        组合文件 = 组合目录 / "示例.txt"
+        组合文件.write_text("错误命令\n", encoding="utf-8")
+        with (
+            patch.dict(os.environ, {"DISPATCH_CONFIG_DIR": str(根)}),
+            patch("落点检查.time.time", return_value=1000) as 时钟,
+            patch("落点检查.show_toast", return_value=(True, "通知已提交")) as 通知,
+            patch("sys.stdout", new_callable=io.StringIO) as 输出,
+        ):
+            self.assertEqual(main(["--precheck"]), 1)
+            通知.assert_called_once_with(["检查本身出错：组合文件第 1 行：不支持的命令"])
+            组合文件.write_text("\n错误命令\n", encoding="utf-8")
+            时钟.return_value = 1059
+            self.assertEqual(main(["--precheck"]), 1)
+            self.assertEqual(通知.call_count, 1)
+            时钟.return_value = 1060
+            self.assertEqual(main(["--precheck"]), 1)
+            self.assertEqual(通知.call_count, 2)
+            self.assertEqual(通知.call_args.args, (["检查本身出错：组合文件第 2 行：不支持的命令"],))
+        self.assertIn("落点检查错误：组合文件第 1 行", 输出.getvalue())
+        self.assertIn("通知已去重", 输出.getvalue())
+
+    def test_配置加载失败可通知且仅precheck默认通知(self):
+        根 = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with (
+            patch.dict(os.environ, {"DISPATCH_CONFIG_DIR": str(根)}),
+            patch("落点检查.load_config", side_effect=ValueError("配置损坏")),
+            patch("落点检查.show_toast", return_value=(True, "通知已提交")) as 通知,
+            patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            self.assertEqual(main(["--precheck", "--不通知"]), 1)
+            self.assertEqual(main(["--不通知"]), 2)
+            通知.assert_not_called()
+            self.assertFalse((根 / "状态").exists())
+            self.assertEqual(main(["--precheck"]), 1)
+            self.assertEqual(main(["--precheck"]), 1)
+            通知.assert_called_once_with(["检查本身出错：配置损坏"])
+
+    def test_precheck未预期的检查错误也通知且不输出异常原文(self):
+        根 = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with (
+            patch.dict(os.environ, {"DISPATCH_CONFIG_DIR": str(根)}),
+            patch("落点检查.load_config", side_effect=KeyError("不得输出的异常内容")),
+            patch("落点检查.show_toast", return_value=(True, "通知已提交")) as 通知,
+            patch("sys.stdout", new_callable=io.StringIO) as 输出,
+        ):
+            self.assertEqual(main(["--precheck"]), 1)
+            通知.assert_called_once_with(["检查本身出错：未预期异常（KeyError）"])
+        self.assertNotIn("不得输出的异常内容", 输出.getvalue())
+
     def test_并发写入重新合并最新状态(self):
         with tempfile.TemporaryDirectory() as 临时目录:
             状态 = Path(临时目录) / "通知.json"

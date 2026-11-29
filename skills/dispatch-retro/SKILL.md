@@ -6,53 +6,53 @@ description: 派活框架的初始化引导与复盘：首次安装后生成个�
 
 # 派活引导与复盘
 
-个人配置默认在 `~/.dispatch/`（个人配置目录按这个顺序找：环境变量 `DISPATCH_CONFIG_DIR`；`~/.dispatch/`（里面有 `config.toml` 时）；旧位置 `~/.claude/派活配置/`（目录存在时）；更早版本的 dispatch 技能目录下的 `本机/`（目录存在时）；都没有就是 `~/.dispatch/`）。这里只改个人配置；框架文件（技能目录 `~/.claude/skills/dispatch*` 或 `~/.agents/skills/dispatch*`，角色 `~/.claude/agents/` 或 `<Codex家>/agents/`）只在用户要求升级或修改框架时动，引导里需要改 agent 文件的一步也要用户点头。日常派活的规则见 `dispatch` 手册，这里不重复。
+个人配置默认在 `~/.dispatch/`（个人配置目录按这个顺序找：环境变量 `DISPATCH_CONFIG_DIR`；`~/.dispatch/`（里面有 `config.toml` 时）；旧位置 `~/.claude/派活配置/`（目录存在时）；都没有就是 `~/.dispatch/`）。这里只改个人配置；框架文件（bot 目录下的 `skills/dispatch*`、SOUL.md 里两行标记之间的派活片段，角色 `~/.claude/agents/` 或 `<Codex家>/agents/`）只在用户要求升级或修改框架时动，引导里需要改 agent 文件的一步也要用户点头。日常派活的规则见 `dispatch` 手册，这里不重复。
 
 ## 原则
 
 - 推荐由用户决定：每条推荐写证据、预期收益、代价、能不能撤回；问题一次问完，用大白话，每个给推荐；用户点头才改。
-- 证据说话：数字来自机器探测、magpie 用量、Orca 派活历史、派活记录、反馈文档；样本小、任务不等难时写成待验证假设，不当因果结论。
+- 证据说话：数字来自机器探测、magpie 用量、Orca 派活历史和事项（`脚本/事项取证.py`）、反馈文档；样本小、任务不等难时写成待验证假设，不当因果结论。
 - 和手册一致：资源紧时依次减并发、降推理档、换常规模型，最后才减审查；验收标准不随资源降低。
 - 改 magpie、代理、网络路由、`~/.claude/settings.json`、`~/.claude/CLAUDE.md`、`<Codex家>/config.toml`、`<Codex家>/AGENTS.md` 这类全局配置，先说清楚改什么、为什么，等用户同意；改前备份到 `~/.dispatch/备份/<日期>-<引导或复盘>前/`。`<Codex家>` 是 `CODEX_HOME`，没设就是 `~/.codex`。
 - 机械性的问题优先做成检查（体检的扩展检查、脚本），需要判断的写成规矩。
-- 转达给项目会话时，标明哪句是用户原话、哪句是建议。
+- 转达给项目主 bot 时，标明哪句是用户原话、哪句是建议。
 
 ## 模式一：初始化引导
 
 个人配置目录不存在，或缺 `本机条件.md` 时走这条。已有配置时先问用户是重新引导还是做一次复盘。
 
-1. 开场，三五句话说清：这套框架让主会话只做拆解、决策、验收，其余派给便宜模型；分三层（基础：只有 Claude Code 或 Codex；底座：加 Orca 并行 worker、magpie 模型路由；进阶：加 WSL 或远程执行机、多模型组合），有哪层用哪层；接下来要做探测、问几个问题、生成配置、试派一个小活。问用户现在开始还是稍后。
+1. 开场，三五句话说清：这套框架让每个项目有一个 Orca 主 bot，只做拆解、决策、验收和沟通，其余派给便宜模型；Orca 负责 bot、worker 和事项，magpie 负责把角色组路由到不同模型，两样都要装；WSL 或远程执行机、多模型组合是可选的；接下来要做探测、问几个问题、生成配置、试派一个小活。问用户现在开始还是稍后。
 2. 探测（只读，自己跑或派 explorer，不问用户能查到的事）：
    - 机器：CPU 核数、内存、磁盘余量；操作系统。
    - agent 工具：`claude --version`、`codex --version`（没有就记无）。
-   - 底座：`orca --version` 和远程服务器列表；`magpie groups`、`magpie accounts`、`magpie claude`（看有哪些模型来源、档位指到哪）。
-   - 进阶：Windows 上 `wsl -l -v` 和发行版里的核数、内存、Docker；有没有登记过的远程执行机。
-   - Claude Code：`~/.claude/CLAUDE.md` 里有没有派活片段，`~/.claude/agents/` 里 7 个 agent 在不在。
-   - Codex：`<Codex家>/AGENTS.md` 里有没有派活片段，`<Codex家>/agents/` 里 7 个 toml 在不在，`~/.agents/skills/` 里有没有 dispatch；Codex 里能选哪些模型（问用户或看 Codex 的模型选择列表）。
-3. 定层级，告诉用户现在能用到哪层、缺的那层装了能多什么（Orca、magpie 的地址见框架仓库 README），装不装由用户定，不装也能用。
+   - Orca 和 magpie：`orca --version`、`orca bot list`（有哪些 bot、各用什么 agent）和远程服务器列表；`magpie groups`、`magpie accounts`、`magpie claude`（看有哪些模型来源、档位指到哪）。
+   - 可选：Windows 上 `wsl -l -v` 和发行版里的核数、内存、Docker；有没有登记过的远程执行机。
+   - 主 bot：哪些 bot 目录的 `skills/` 下装了 dispatch，SOUL.md 里有没有 `<!-- dispatch:begin` 标记；`~/.claude/skills`、`~/.agents/skills` 里有没有 v3 留下的旧副本。
+   - Claude Code：`~/.claude/agents/` 里 7 个 agent 在不在，`~/.claude/CLAUDE.md` 里有没有全局片段。
+   - Codex：`<Codex家>/agents/` 里 7 个 toml 在不在，`<Codex家>/AGENTS.md` 里有没有全局片段；Codex 里能选哪些模型（问用户或看 Codex 的模型选择列表）。
+3. 缺 Orca 或 magpie 就停下：告诉用户框架 v4 需要这两样（地址见框架仓库 README），装好再继续。可选的 WSL、远程执行机、多模型组合，说清装了能多什么，装不装由用户定。
 4. 问用户：照 `模板/本机条件示例.md` 里探测不出来的项问，一次问完，每项给推荐。通常是：用哪些模型来源、订阅还是按量、每分钟请求上限、预算、额度到预警线时怎么办、质量和成本怎么取舍、哪些模型不用、浏览器验收要不要登录态。
 5. 生成个人配置：
    - `本机条件.md`：按示例的栏目写，数值写探测和回答的结果，注明日期和来源。
    - `config.toml`（各角色走原生还是 Orca、宿主、模型、档位）：给 Codex 装过、装的时候又没有任何个人配置的，安装器写了一份默认的（先确认文件真的在）；对照用户 Codex 里实际能选的模型，把没有的改掉或删掉那一行；只用 Claude Code 加 magpie 的用户可以不写，沿用 agent 文件和路由组。写或改之前给用户看改前改后，同意再写，写完跑 `生效配置.py` 确认没报错。
-   - 有 magpie 时：从 dispatch 技能目录的 `组合/` 示例里选一个复制到个人配置的 `组合/`，把 `<来源>` 占位换成用户的来源 id（`magpie providers` 查），按额度调成员和档位，写 `当前组合.txt`。
+   - 组合：从 dispatch 技能目录的 `组合/` 示例里选一个复制到个人配置的 `组合/`，把 `<来源>` 占位换成用户的来源 id（`magpie providers` 查），按额度调成员和档位，写 `当前组合.txt`。
    - `检查配置.json`（体检用），先写默认值：`{"检查超时秒":30,"远程环境":[],"扩展检查":[],"落点检查":{"兜底最少请求数":10,"兜底占比阈值":0.3}}`；有远程执行机时把它写进 `远程环境`，并写 `项目.json`。
-   - 用 Claude Code、没有 magpie 时：agent 文件里的 `model: group/...` 要改成 sonnet、haiku 这类别名或删掉。列出要改哪些 agent、改成什么，用户同意后再改，改前备份。
-6. 全局规则：如果还没有派活片段，给用户看框架仓库里对应的那段，问要不要追加；同意后备份再追加。Claude Code 用 `CLAUDE.md片段.md`，追加到 `~/.claude/CLAUDE.md` 末尾；Codex 用 `AGENTS.md片段.md`，追加到 `<Codex家>/AGENTS.md` 末尾。
+6. 主 bot 和全局规则：问用户哪个 bot 是这个项目的主 bot（没有就让用户在 Orca 里建一个）。在框架仓库跑 `python 安装.py --bot <名字> --演练` 给用户看要装的技能和 SOUL 片段的改动，同意后去掉 `--演练`、加 `--写SOUL` 再跑（安装器自己会备份）。全局片段只管所有会话（含 worker 和子代理）都该守的几条：没有的话给用户看框架仓库的 `CLAUDE.md片段.md`（追加到 `~/.claude/CLAUDE.md` 末尾）或 `AGENTS.md片段.md`（追加到 `<Codex家>/AGENTS.md` 末尾），同意后备份再追加。
 7. 应用组合会改 magpie，按 `dispatch` 手册的 `参考/组合与路由.md` 执行，先征得同意。
-8. 验证：跑 dispatch 技能目录下的 `脚本/体检.py`（没装的工具会跳过并说明）；派一个 explorer 小活（如“看看当前目录是什么项目”），核对它实际落在哪个模型，方法见 dispatch 手册 `参考/宿主差异.md` 的“核对实际模型”。提醒用户新开会话后全局规则和新装的角色才生效。
-9. 在 `复盘记录.md` 写第一条：日期、层级、关键取值、待观察项。最后用三句话告诉用户日常怎么用：说“派活”或直接描述任务，主会话照 `dispatch` 手册派；一个批次做完让项目会话用 `dispatch-feedback` 写反馈；隔一段时间输入 `/dispatch-retro`（Codex 里是 `$dispatch-retro`）复盘。
+8. 验证：跑 dispatch 技能目录下的 `脚本/体检.py`；派一个 explorer 小活（如“看看当前目录是什么项目”），核对它实际落在哪个模型，方法见 dispatch 手册 `参考/宿主差异.md` 的“核对实际模型”。提醒用户：bot 的新技能和 SOUL 片段从它的下一个新聊天起生效，全局规则和新装的角色从新开的会话起生效。
+9. 在 `复盘记录.md` 写第一条：日期、装了哪些 bot、关键取值、待观察项。最后用三句话告诉用户日常怎么用：在项目主 bot 的聊天里直接描述任务，它照 `dispatch` 手册派；一个批次做完让主 bot 用 `dispatch-feedback` 写反馈；隔一段时间输入 `/dispatch-retro`（Codex 里是 `$dispatch-retro`）复盘。
 
 ## 模式二：定期复盘
 
 1. 读 `复盘记录.md` 拿上次复盘日期和待观察项，再读 `本机条件.md` 和在用组合。
 2. 复核会变的现状：机器资源、额度（`magpie accounts <来源>`）、Orca 和 magpie 版本；跑体检。
 3. 收上次以来的证据：
-   - `反馈/` 里新增的反馈文档（项目会话用 `dispatch-feedback` 写的）。
+   - `反馈/` 里新增的反馈文档（项目主 bot 用 `dispatch-feedback` 写的）；有框架 bot 的，它收到的反馈通知和归类也一并看。
    - magpie 用量：`magpie usage --csv --last <时长>`，按组看非第一顺位占比、429、空落点；按会话和分钟看请求量，和每分钟上限、并发上限对照。
    - Orca 派活历史：`orca orchestration task-list --json`、`dispatch-show --task <id> --json`，看派出到完成的墙钟和返工链；远程执行机加 `--environment`。
-   - 各项目的 `.claude/派活记录.jsonl`（有就读）。
+   - 事项：各项目 bot 的 `orca bot item list --all`；要细看的事项跑 `脚本/事项取证.py <事项号> --bot <名字>`，它给出执行者和返工链、实际模型和档位、证据覆盖和每个 worker 的 token。
    - 会话记录只在反馈缺失、或要核实某条说法时读：Claude Code 在 `~/.claude/projects/<项目>/*.jsonl`，Codex 在 `~/.codex/sessions/`。体量很大，派 extractor 按时间窗和关键词（报错、返工、用户纠正、“又”“还是”）抽，不整份读。
-4. 归类每个问题：个人配置能解决的（并发、组合、档位、检查项、禁忌）；框架的问题（规则缺失或过时、脚本 bug、模板不好用）；项目自己的事（交回项目会话，不在这里改）。
+4. 归类每个问题：个人配置能解决的（并发、组合、档位、检查项、禁忌）；框架的问题（规则缺失或过时、脚本 bug、模板不好用）；项目自己的事（交回项目主 bot，不在这里改）。
 5. 出推荐清单，一次问完。
 6. 执行用户同意的：先备份，改完跑体检；在 `复盘记录.md` 记一条：日期、证据窗口、改了什么、没改什么和原因、待观察项。已处理的反馈文档在复盘记录里写明处理到哪份。
 7. 框架的问题起草成 issue：标题、现象、证据、建议，格式照框架仓库的 issue 模板。证据要脱敏：不带密钥、账号、内网地址、个人路径和项目名。给用户看，用户同意后再用 `gh issue create -R <框架仓库>` 发；仓库地址看 `复盘记录.md` 或问用户。
