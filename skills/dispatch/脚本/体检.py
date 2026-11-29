@@ -562,12 +562,17 @@ def describe_model_history(history: BotModelHistory) -> str:
 
 def check_main_bot_models(config: dict[str, object], *, now: datetime | None = None) -> tuple[bool, str]:
     expected = config.get("主bot模型", {})
-    if not isinstance(expected, dict) or any(
-        not isinstance(value, str) or not value.strip()
-        for pair in expected.items() for value in pair
-    ):
-        raise ValueError("检查配置.json 的主bot模型必须是 bot 名字到非空模型名的对象")
-    expected_models = cast(dict[str, str], expected)
+    invalid_config = "检查配置.json 的主bot模型必须是 bot 名字到非空模型名（或模型名数组）的对象"
+    if not isinstance(expected, dict):
+        raise ValueError(invalid_config)
+    expected_models: dict[str, list[str]] = {}
+    for name, value in expected.items():
+        models = [value] if isinstance(value, str) else value
+        if not isinstance(name, str) or not name.strip() or not isinstance(models, list) or not models:
+            raise ValueError(invalid_config)
+        if any(not isinstance(model, str) or not model.strip() for model in models):
+            raise ValueError(invalid_config)
+        expected_models[name] = cast(list[str], models)
     hours = config.get("主bot模型窗口小时", 24)
     now = now if now is not None else datetime.now(timezone.utc)
     try:
@@ -609,22 +614,22 @@ def check_main_bot_models(config: dict[str, object], *, now: datetime | None = N
 
     passed: list[str] = []
     for name, history in bots:
-        model = expected_models.get(name, expected_models.get("*"))
+        allowed_models = expected_models.get(name, expected_models.get("*"))
         reasons: list[str] = []
         if history.unreadable:
             reasons.append("没查到：无法读取或解析部分会话日志")
         elif not history.models:
             reasons.append(f"没查到：最近 {hours:g} 小时没有主会话模型记录")
-        if model is None:
+        if allowed_models is None:
             reasons.append("未配置期望模型，请在 检查配置.json 的主bot模型里填写")
-        elif history.models and set(history.models) != {model}:
-            reasons.append(f"期望 {model}，发现其他模型")
+        elif not set(history.models).issubset(allowed_models):
+            reasons.append(f"期望 {' 或 '.join(allowed_models)}，发现其他模型")
         if reasons:
             if history.models:
                 reasons.append("观察到 " + describe_model_history(history))
             problems.append(f"{name}：" + "；".join(reasons))
         else:
-            passed.append(f"{name} {model}")
+            passed.append(f"{name} {'、'.join(sorted(history.models))}")
     if problems:
         return False, "；".join(problems)
     if not passed:

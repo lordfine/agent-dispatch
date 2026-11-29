@@ -723,6 +723,33 @@ class 主bot模型测试(体检入口测试):
         _, 说明 = self.检查({})
         self.assertIn("provider/model-a 1 次", 说明)
 
+    def test_Codex观察到的模型都在数组内时通过(self):
+        bot = self.建bot("codex", "项目 Codex", "codex")
+        self.Codex日志(bot, "会话甲", "provider/model-a")
+        self.Codex日志(bot, "会话乙", "provider/model-b")
+        正常, 说明 = self.检查({"主bot模型": {
+            "项目 Codex": ["provider/model-a", "provider/model-b", "provider/model-c"],
+            "*": "provider/model-c",
+        }})
+        self.assertTrue(正常)
+        self.assertIn("项目 Codex provider/model-a、provider/model-b", 说明)
+        self.assertNotIn("provider/model-c", 说明)
+
+    def test_Codex观察到数组外的模型时报告期望和观察结果(self):
+        bot = self.建bot("codex", "项目 Codex", "codex")
+        self.Codex日志(bot, "会话甲", "provider/model-a")
+        self.Codex日志(bot, "会话乙", "provider/model-c")
+        正常, 说明 = self.检查({"主bot模型": {"*": ["provider/model-a", "provider/model-b"]}})
+        self.assertFalse(正常)
+        self.assertIn("期望 provider/model-a 或 provider/model-b，发现其他模型", 说明)
+        self.assertIn("provider/model-c 1 次", 说明)
+
+    def test_主bot模型拒绝空数组及非字符串或空白元素(self):
+        for 模型配置 in ([], ["provider/model-a", 123], [""], ["  "], "", "  "):
+            with self.subTest(模型配置=模型配置):
+                with self.assertRaisesRegex(ValueError, r"bot 名字到非空模型名（或模型名数组）的对象"):
+                    self.检查({"主bot模型": {"*": 模型配置}})
+
     def test_没配期望模型要列分布且没有请求也报原因(self):
         bot = self.建bot("main", "有记录", "claude")
         self.建bot("idle", "没有请求", "codex")
