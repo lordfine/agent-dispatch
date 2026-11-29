@@ -16,23 +16,55 @@
 
 </div>
 
-## 它解决什么
+## 这是什么
 
-AI 编程 agent 默认把所有活都交给主会话那个模型。主会话是 Opus、Codex 强模型这一档时，读十几个文件、搜一圈网页、写一份文档，全都按强模型的价格和速度走，长上下文还会让每次调用越来越贵。
+AI 编程 agent 默认把所有活都交给主会话那个强模型：读十几个文件、搜一圈网页、写一份文档，全按强模型的价格和速度走。这套框架把分工拆开：主会话只做拆解、决策、验收和跟你沟通，摸底、调研、审查、诊断、抽取、写文档、实现都派给更合适、更便宜的模型。
 
-这套框架把分工拆开：主会话只做拆解、决策、验收和跟你沟通，摸底、调研、审查、诊断、抽取、写文档、实现都派给更合适的模型。派给谁、规格怎么写、怎么验收、报错怎么改派，写成一个派活技能，主会话照着走。
+它跑在 [Orca](https://github.com/stablyai/orca) 里：每个项目一个 Orca 主 bot 当主会话，Claude Code 或 Codex 是 bot 底下的 agent，[magpie](https://github.com/yetone/magpie) 负责把请求路由到各家模型。框架本身是一组技能、角色定义和几个小脚本，跑起来不额外花 token；你自己的额度、并发和模型选择放在个人配置里，用一段时间复盘一次，跟着你的用法调。
 
-每个人手里的资源不一样：有人两种 CLI 都有、额度足、有 WSL 或远程开发机，有人只有一个 Codex 账号和一台笔记本。所以 GitHub 上的是框架，你自己的并发、额度、模型组合放在个人配置里；装好后有一轮初始化引导帮你生成，之后每做完一批活写一份反馈，隔段时间复盘一次，个人配置跟着你的用法调整。
+## 快速开始
 
-它不是一个程序，是一组技能、角色定义和几个小脚本，跑起来不额外花 token。
+准备：装好 Python 3.11 或更新版本，把本仓库下载到本机（`git clone https://github.com/lordfine/agent-dispatch.git`，没有 git 就在 GitHub 页面下载 zip）。
 
-## 主 bot 和 agent
+**1. 用户级初始化（一次）**。在仓库根目录：
 
-每个项目一个 Orca 主 bot，负责拆解、决策、验收和沟通；Claude Code 或 Codex 在 bot 底下运行。Orca 和 [magpie](https://github.com/yetone/magpie) 都必装，WSL、远程执行机和多模型组合按需使用。
+```text
+python 安装.py 初始化 --演练     # 先看要装什么、改什么，什么都不动
+python 安装.py 初始化            # 确认一次后照做
+```
 
-Claude Code 的角色在 `~/.claude/agents/`，Codex 的角色在 `<Codex家>/agents/`；后者不写死模型和档位，由派活时的生效配置决定。实现交给 Orca worker，具体差别见手册的 `参考/宿主差异.md`。
+macOS、Linux 用 `python3`。它会：
 
-## 架构
+- 检查 Orca、magpie、Claude Code 或 Codex（至少一个）、git、gh 装没装。缺的列出官方安装命令，你确认一次就替你装（Windows 用 winget、Scoop 和官方脚本，macOS 用 Homebrew 和官方脚本）；Windows 上的 Orca 是桌面应用，给你下载地址自己装。Linux 只列清单和链接。
+- 装 7 个角色（Claude Code 和 Codex 都在就两边都装），在 `~/.dispatch/` 建个人配置的骨架，问你要不要把全局规则片段写进 `~/.claude/CLAUDE.md` 和 Codex 的 `AGENTS.md`。
+- 列出 Orca 里已有的 bot，问你要给哪些装派活技能；最后跑一遍体检，告诉你下一步。
+
+改动之前都先备份到 `~/.dispatch/备份/`，已有的配置不覆盖。
+
+**2. 登录和路由**。照初始化最后打印的“下一步”做：登录 Claude Code、Codex、gh；Orca 的命令行没进 PATH 的，在 Orca 设置 → General → Orca CLI 里注册；magpie 的模型来源和路由照 magpie 的文档配。账号和路由安装器不碰。
+
+**3. 在 bot 里走一遍引导**。在 Orca 里打开装了派活技能的 bot（还没有 bot 就先在 Orca 里建一个，再跑 `python 安装.py --bot <名字> --写SOUL`），开一个新聊天，输入 `/dispatch-retro`（Codex 里是 `$dispatch-retro`）。它探测机器和额度，问几个偏好问题，把本机条件、检查配置补全。
+
+**4. 项目级初始化（每个项目一次）**。在这个 bot 的聊天里说“给 <项目> 初始化派活”。它会弹卡片给项目建一个主 bot（你点创建才建）、装技能、看看项目要不要加项目配置（往你仓库写文件前每次先问），再跑一遍体检。
+
+之后在项目主 bot 的聊天里直接描述任务就行。
+
+## 日常怎么用
+
+- 在项目主 bot 的聊天里说要做什么。它按派活手册拆开、派出去、验收，进度和要你拍板的事都在 Orca 事项上。
+- 要改代码的活交给 Orca worker，默认停在“改完未提交”，主 bot 核对后提交；推送、合并、发版、对外发送都先问你。
+- 一批活做完，让主 bot 用 `dispatch-feedback` 写反馈；隔一段时间输入 `/dispatch-retro` 复盘，它读反馈、用量和派活历史给推荐，你点头才改。
+- 每天第一次派活前，主 bot 会跑一遍体检（`~/.orca/bots/<bot 目录>/skills/dispatch/脚本/体检.py`），查工具、技能版本、模型落点和额度。
+
+**两周没碰的项目，想知道现状。** 你说"这个项目我两周没碰了，看看做到哪了"。主会话派 explorer 去读，回来是一份带路径和行号的结论清单，主会话只负责判断哪些是重点。
+
+**从想法做到合并。** `/grill-with-docs` 把需求拷问清楚，`/to-spec` 出规格，`/to-tickets` 拆票。主会话给每张票定风险档和推理档，照规格模板写说明，派 Orca worker 并行做；worker 交付带改动统计和测试证据，停在"改完未提交"。大档票交付前排队跑一次全量，集成前再跑一次；合并和 push 前先问你。
+
+**使用 Codex agent 的同事。** 装好后在项目主 bot 的聊天里说"派 reviewer 审一下这次改动"。主会话先跑 `生效配置.py` 看 reviewer 该用什么模型和档位，按配置派子代理；因为 Codex 没法从工具上限制只读，派之前和交回之后各看一次 `git status --short`，多出改动就停下告诉你。
+
+**复盘一次。** 一批活做完，项目会话说"写反馈"，记下返工了几轮、哪条规则不好用、哪个模型落点不对。过几天你运行 `dispatch-retro`，它读这些反馈和用量，告诉你比如"探索组九成落到了兜底模型，原因是每分钟名额满了，建议把前台并行的子代理从 3 个降到 2 个"，你点头才改。
+
+## 它怎么分工
 
 ```mermaid
 flowchart TD
@@ -53,15 +85,13 @@ flowchart TD
     RT -.->|脱敏 issue 草稿，用户同意后发送| GH[本仓库]
 ```
 
-模型名不写死在角色里。Claude Code 下写 magpie 路由组，组名不带版本号，换供应商或模型升级只改组合文件；Codex 下写在 `config.toml`，项目根的 `.dispatch.toml` 可以覆盖个人配置。`脚本/生效配置.py` 列出两份合并后每个角色实际用什么、来自哪一份。
+| 技能 | 做什么 |
+|---|---|
+| `dispatch` | 日常派活：派给谁、定风险档和推理档、规格怎么写、怎么验收、报错怎么改派。入口只放决策规则，Orca、宿主差异、验收与测试、组合与路由、项目初始化等各一篇参考，用到才读。 |
+| `dispatch-retro` | 初始化引导和定期复盘，只能手动运行。框架本身的问题帮你起草成 issue。 |
+| `dispatch-feedback` | 一个批次做完时写反馈，按问题、代价、证据、建议、归属五栏，放进个人配置的收件箱。 |
 
-## 三个技能
-
-- `dispatch`：日常派活。按 Agent Skills 的渐进加载写：入口只放决策规则（派给谁、定风险档和推理档、规格要点、验收要点），宿主差异、Orca、远程执行机、验收与测试、组合与路由、配合其他技能各一篇参考，用到才读。
-- `dispatch-retro`：初始化引导和复盘，只能手动运行（Claude Code 里 `/dispatch-retro`，Codex 里 `$dispatch-retro`）。第一次探测机器和工具、问偏好、生成个人配置；之后读反馈、用量和 Orca 派活历史，给出带证据的推荐，你点头才改；框架本身的问题起草成 issue。
-- `dispatch-feedback`：项目会话做完一个批次时，按问题、代价、证据、建议、归属五栏写一份反馈，放进个人配置的收件箱。
-
-## 角色分工
+技能装在每个 bot 目录的 `skills/` 下，Claude Code 和 Codex 共用一份；主 bot 的派活规则写在它 `SOUL.md` 的标记之间，升级只换标记里面。
 
 | 角色 | 干什么 | Claude Code 示例落点 | Codex 默认配置 |
 |---|---|---|---|
@@ -73,78 +103,40 @@ flowchart TD
 | writer 文档员 | 把定好的结论写成文档初稿 | `group/write` | Terra · high |
 | verifier 复核员 | 关键决策复核、上线前验收、结论冲突裁决，少用 | `group/verify` | Sol · xhigh |
 
-要改代码的活交给 Orca worker。Claude Code 下按难度分三个组：清单式的确定性活用 `group/impl-lite`，常规实现用 `group/impl`，复杂跨模块的用 `group/impl-strong`；Codex 默认配置里实现者是 Codex worker、Sol、high。推理档位由主会话每次按难度在 medium、high、xhigh 里选。表里的模型都只是示例，按你的额度改。
+要改代码的活交给 Orca worker。表里的模型都只是示例，按你的额度改；推理档由主 bot 按难度在 medium、high、xhigh 里选。
 
-仓库带两份 magpie 示例组合：`国产.txt`（GLM / MiniMax / DeepSeek）和 `Codex.txt`（Codex 的 Terra / Sol / Astra）。
+## 进阶
 
-## 快速开始
+- **多模型组合**：只用一个模型也能跑。想让不同角色走不同模型，用 magpie 路由组，仓库带两份示例组合（`国产.txt`、`Codex.txt`），切换和核对落点见手册的 `参考/组合与路由.md`。
+- **WSL 或远程执行机**：登记进个人配置的 `执行机.toml`，再用 `python <本技能目录>/脚本/同步执行机.py <执行机名>` 预览、加 `--执行` 写入，见 `参考/远程执行机.md`。
+- **按项目覆盖配置**：项目根放 `.dispatch.toml` 覆盖个人配置的同名项，`脚本/生效配置.py` 列出每个角色实际用什么、来自哪一份。
+- **升级**：`git pull` 后 `python 安装.py --全部bot --演练` 预览，再 `python 安装.py --全部bot --写SOUL`；个人配置原样保留。从 v3 升级、清理旧的全局技能，见 [安装与自定义](docs/安装与自定义.md)。
 
-先安装 Orca 和 magpie，并在 Orca 里准备项目主 bot。在仓库根目录执行：
-
-```text
-python 安装.py --bot <bot 名字> --演练
-python 安装.py --bot <bot 名字> --写SOUL
-```
-
-Linux、macOS、WSL 用 `python3`。三个技能装进 bot 目录的 `skills/`，Claude 和 Codex 共用；主 bot 的规则写入 `SOUL.md` 的标记之间，升级只替换标记内的内容。7 个角色装在全局的 `~/.claude/agents/` 和 `<Codex家>/agents/`，按 `--宿主` 选择，默认自动检测。替换前备份，改过的角色默认保留。
-
-从这个 bot 的下一个新聊天起生效：输入 `/dispatch-retro`（Codex 用 `$dispatch-retro`），跟着引导生成个人配置、应用组合并验证。全局 [CLAUDE.md片段.md](CLAUDE.md片段.md) 和 [AGENTS.md片段.md](AGENTS.md片段.md) 只管所有会话都要守的规则。
-
-日常在项目主 bot 的聊天里描述任务；状态记在 Orca 事项上，大活开独立聊天。做完一批用 `dispatch-feedback` 写反馈，有框架 bot 的再发它一条 status；同事可让反馈技能起草脱敏 issue，本人同意后再发。
-
-本技能目录是 bot 目录下的 `skills/dispatch`，例如 `~/.orca/bots/<bot 目录>/skills/dispatch`。以下脚本路径里的 `<本技能目录>` 指这里。
-
-有 WSL 或远程 Linux 开发机的，登记进个人配置的 `执行机.toml`，然后在主机上：
-
-```text
-python <本技能目录>/脚本/同步执行机.py <执行机名>           # 先预览要改什么
-python <本技能目录>/脚本/同步执行机.py <执行机名> --执行     # 备份后写入，写完调一次模型验证
-python <本技能目录>/脚本/同步执行机.py <执行机名> --装CLI    # 预览在执行机上装和主机同版本的 Claude Code、Codex
-```
-
-升级：`git pull` 后先用 `python 安装.py --全部bot --演练` 预览，再用 `python 安装.py --全部bot --写SOUL` 更新；个人配置原样保留。从 v3 升级及清理旧技能，看 [安装与自定义](docs/安装与自定义.md)。
-
-## 几个例子
-
-**两周没碰的项目，想知道现状。** 你说"这个项目我两周没碰了，看看做到哪了"。主会话派 explorer 去读，回来是一份带路径和行号的结论清单，主会话只负责判断哪些是重点。
-
-**从想法做到合并。** `/grill-with-docs` 把需求拷问清楚，`/to-spec` 出规格，`/to-tickets` 拆票。主会话给每张票定风险档和推理档，照规格模板写说明，派 Orca worker 并行做；worker 交付带改动统计和测试证据，停在"改完未提交"。大档票交付前排队跑一次全量，集成前再跑一次；合并和 push 前先问你。
-
-**使用 Codex agent 的同事。** 装好后在项目主 bot 的聊天里说"派 reviewer 审一下这次改动"。主会话先跑 `生效配置.py` 看 reviewer 该用什么模型和档位，按配置派子代理；因为 Codex 没法从工具上限制只读，派之前和交回之后各看一次 `git status --short`，多出改动就停下告诉你。
-
-**复盘一次。** 一批活做完，项目会话说"写反馈"，记下返工了几轮、哪条规则不好用、哪个模型落点不对。过几天你运行 `dispatch-retro`，它读这些反馈和用量，告诉你比如"探索组九成落到了兜底模型，原因是每分钟名额满了，建议把前台并行的子代理从 3 个降到 2 个"，你点头才改。
+`<本技能目录>` 指 bot 目录下的 `skills/dispatch`，例如 `~/.orca/bots/<bot 目录>/skills/dispatch`。个人配置在 `~/.dispatch/`（环境变量 `DISPATCH_CONFIG_DIR` 可改）。
 
 ## 目录结构
 
 ```text
 agent-dispatch/
-├── 安装.py                  安装或升级 bot 技能和全局角色，先备份
+├── 安装.py                  初始化、安装或升级（先备份）
 ├── SOUL片段.md              项目主 bot 的派活规则
-├── CLAUDE.md片段.md         贴进 Claude Code 全局 CLAUDE.md 的规则片段
-├── AGENTS.md片段.md         贴进 Codex 全局 AGENTS.md 的规则片段
-├── agents/                  7 个角色的正文（Claude Code 直接用，Codex 由安装器生成 toml）
+├── CLAUDE.md片段.md         Claude Code 全局规则片段
+├── AGENTS.md片段.md         Codex 全局规则片段
+├── agents/                  7 个角色的正文（Codex 的 toml 由安装器生成）
 ├── skills/
-│   ├── dispatch/            日常派活
-│   │   ├── SKILL.md         入口：决策规则
-│   │   ├── 参考/            宿主差异、Orca、远程执行机、验收与测试、组合与路由、配合其他技能
-│   │   ├── 模板/            规格、交付、WSL 审查、浏览器、预热、Codex 默认个人配置、执行机示例
-│   │   ├── 组合/            两份示例组合和切换脚本
-│   │   ├── 脚本/            体检、生效配置、事项取证、Codex速度档、落点检查、同步执行机、规格路径检查、WSL 衔接、全量排队（跑起来不花 token）
-│   │   └── WSL/             旧的 WSL 同步入口（内部改调同步执行机）
+│   ├── dispatch/            日常派活：SKILL.md 入口，参考/、模板/、组合/、脚本/
 │   ├── dispatch-retro/      初始化引导和复盘
 │   └── dispatch-feedback/   写反馈
 ├── magpie/                  路由组和档位的建法、改法
-└── docs/                    使用指南、安装与自定义、设计决策、实测记录和 设计/ 目录
+└── docs/                    使用指南、安装与自定义、设计决策、实测记录、设计/
 ```
-
-个人配置不在仓库里，在 `~/.dispatch/`（环境变量 `DISPATCH_CONFIG_DIR` 可改；v3.1 及以前的旧位置 `~/.claude/派活配置/` 照样能用）。
 
 ## 文档
 
 - [使用指南](docs/使用指南.md)：装完是什么样、什么话会派给谁、Codex 当主会话时有什么不同、实现类任务怎么派、组合怎么切、执行机怎么用、反馈和复盘。
-- [安装与自定义](docs/安装与自定义.md)：安装脚本、初始化引导、个人配置和 `config.toml` 写法、换模型、改角色和权限、同步到执行机、从旧版本升级。
-- [设计决策](docs/设计决策.md)：为什么这么分工、为什么两种主会话共用一套正文、为什么框架和个人配置分开、执行机同步为什么这么定、踩过哪些坑。
-- [实测记录](docs/实测记录.md)：模型落点、主动派用、档位、WSL、Codex 主会话和执行机同步的实测，以及一个实战项目三个批次的数据。
+- [安装与自定义](docs/安装与自定义.md)：初始化和安装器参数、个人配置和 `config.toml` 写法、换模型、改角色和权限、同步到执行机、从旧版本升级。
+- [设计决策](docs/设计决策.md)和 [v4 设计](docs/设计/v4-bot主会话.md)：为什么这么分工、为什么以 Orca bot 为主会话、为什么框架和个人配置分开、踩过哪些坑。
+- [实测记录](docs/实测记录.md)：模型落点、档位、WSL、Codex 主会话和执行机同步的实测数据。
 
 ## 参与
 
