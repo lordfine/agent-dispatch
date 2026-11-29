@@ -10,6 +10,24 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from 组合解析 import CommandFailure, parse_magpie_groups_output, parse_magpie_claude_output
 from 体检 import check_extension, check_mcp, compare_combination, main, parse_orca_status
+from test_Codex速度档 import create_state_db, orca_settings
+
+
+class 体检入口测试(unittest.TestCase):
+    def setUp(self):
+        临时目录 = tempfile.TemporaryDirectory()
+        self.addCleanup(临时目录.cleanup)
+        self.orca_database = Path(临时目录.name) / "profile-state.db"
+        环境 = patch.dict("os.environ", {
+            "DISPATCH_ORCA_STATE_DB": "",
+            "CODEX_HOME": 临时目录.name,
+            "DISPATCH_CONFIG_DIR": 临时目录.name,
+        })
+        环境.start()
+        self.addCleanup(环境.stop)
+        状态库发现 = patch("Codex速度档._orca_databases", return_value=[self.orca_database])
+        状态库发现.start()
+        self.addCleanup(状态库发现.stop)
 
 
 class 体检组合一致测试(unittest.TestCase):
@@ -257,7 +275,7 @@ class 在跑worker测试(unittest.TestCase):
                     load_config(文件)
 
 
-class 额度规则测试(unittest.TestCase):
+class 额度规则测试(体检入口测试):
     def test_多账户取最大周用量不泄露账户(self):
         规则 = {"名称": "Codex 周额度", "命令": ["magpie", "accounts", "codex"], "正则": r"\b7d\s+(\d+(?:\.\d+)?)%", "比较": ">=", "阈值": 70}
         with patch("体检.run_command", return_value="甲@example.com 7d 19%\n乙@example.com 7d 70%"):
@@ -293,7 +311,36 @@ class 额度规则测试(unittest.TestCase):
                 后项.assert_called_once()
 
 
-class 基础档体检测试(unittest.TestCase):
+class 基础档体检测试(体检入口测试):
+    def test_Codex速度档紧接Orca且极速时只增加一项异常(self):
+        root = self.orca_database.parent
+        for tier in (None, "ultrafast"):
+            with self.subTest(tier=tier):
+                if tier:
+                    create_state_db(self.orca_database, orca_settings(tier))
+                with patch("体检.CONFIG_ROOT", root), patch("体检.shutil.which", return_value=None), patch("体检.Path.cwd", return_value=root), patch("sys.stdout", new_callable=io.StringIO) as output:
+                    self.assertEqual(main([]), 1 if tier else 0)
+                lines = output.getvalue().splitlines()
+                speed_line = lines[lines.index("✓ Orca：跳过（没装 orca）") + 1]
+                if tier:
+                    self.assertTrue(speed_line.startswith("✗ Codex 速度档："))
+                    self.assertIn("ultrafast（模型 示例来源/合成模型）", speed_line)
+                    self.assertEqual(lines[-1], "汇总：8/9 项正常，1 项异常")
+                else:
+                    self.assertEqual(speed_line, "✓ Codex 速度档：没找到 Orca 的状态库，跳过")
+                    self.assertEqual(lines[-1], "汇总：9/9 项正常，0 项异常")
+
+    def test_Codex速度档读不了状态库时报异常(self):
+        root = self.orca_database.parent
+        self.orca_database.write_text("无效数据库", encoding="utf-8")
+        with patch("体检.CONFIG_ROOT", root), patch("体检.shutil.which", return_value=None), patch("体检.Path.cwd", return_value=root), patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(main([]), 1)
+        lines = output.getvalue().splitlines()
+        speed_line = lines[lines.index("✓ Orca：跳过（没装 orca）") + 1]
+        self.assertTrue(speed_line.startswith("✗ Codex 速度档：读不了 Orca 的状态库，没查到"))
+        self.assertIn("file is not a database", speed_line)
+        self.assertEqual(lines[-1], "汇总：8/9 项正常，1 项异常")
+
     def test_已装命令运行失败仍异常且坏检查配置不被放过(self):
         with tempfile.TemporaryDirectory() as 临时, patch.dict("os.environ", {"DISPATCH_CONFIG_DIR": 临时}):
             根 = Path(临时)
