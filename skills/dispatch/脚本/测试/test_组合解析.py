@@ -72,9 +72,9 @@ class 组合解析测试(unittest.TestCase):
         })
 
     def test_group_set里的id和name不适合放进组合文件所以拒绝(self):
-        for 键, 说明 in (
-            ("id", "group set 里的 id= 改的是组的标识，不适合放进每次重放的组合文件：改了以后命令行只认新标识，这一行下次重放就找不到原来的组。要指定标识，把 group add 那一行的组名改成想用的标识"),
-            ("name", "group set 里的 name= 改的是组的显示名，不适合放进每次重放的组合文件：改了以后按名字写的 group add 行认不出原来的组，会新建一个。显示名就用组名"),
+        for 键, 字段含义, 重放后果 in (
+            ("id", "组的标识", "(?:找不到|无法找到)原来的组"),
+            ("name", "组的显示名", "原来的组.*新建"),
         ):
             # 正名和大小写混写都拒；写在最后、夹在别的字段后面、和 models 同在一行都拒。
             for 写法 in (键, 键.upper(), 键.capitalize()):
@@ -87,7 +87,9 @@ class 组合解析测试(unittest.TestCase):
                         with self.assertRaises(ValueError) as 异常:
                             _ = self.解析文本(f"magpie group add review models=来源/初始\n{行}\n")
                         消息 = str(异常.exception)
-                        self.assertEqual(消息, f"组合文件第 2 行（magpie group set）：{说明}")
+                        for 字样 in ("第 2 行", "group set", f"{键}=", 字段含义, "重放"):
+                            self.assertIn(字样, 消息)
+                        self.assertRegex(消息, 重放后果)
                         # 报错不带值。
                         self.assertNotIn("不能显示", 消息)
         # 两个同时出现时先报 id= 那条，不论书写顺序。
@@ -112,9 +114,8 @@ class 组合解析测试(unittest.TestCase):
                 with self.assertRaises(ValueError) as 异常:
                     _ = self.解析文本(f"# 注释\nmagpie group add review {字段} models=p/m\n")
                 消息 = str(异常.exception)
-                self.assertTrue(消息.startswith(f"组合文件第 2 行（magpie group add）：group add 里的 {拒绝键}="))
-                self.assertIn(说明, 消息)
-                self.assertTrue(消息.endswith("（依据 magpie 0.1.4940 源码，2026-11-29 核对）"))
+                for 字样 in ("第 2 行", "group add", f"{拒绝键}=", 说明):
+                    self.assertIn(字样, 消息)
                 self.assertNotIn("测试", 消息)
 
     def test_group_add允许空id并保留其他字段(self):

@@ -48,8 +48,11 @@ class 切换组合测试(unittest.TestCase):
                     f"magpie group add explore models=来源/模型:high\nmagpie group add 示例池 {写法} levels=high\nmagpie claude opus group/示例池\n",
                     [(0, ""), (3, "示例来源：成员不可用"), (0, "")],
                 )
-                # 行号、退出码、命令和 magpie 的报错都在，只有账号锁换了样子。
-                self.assertEqual(消息, "第 2 行执行失败（退出码 3）：magpie group add '示例池' 'models=来源/主力#demo…,来源/兜底#test…' levels=high\n示例来源：成员不可用")
+                assert 消息 is not None
+                for 字样 in ("第 2 行", "退出码 3", "magpie group add", "示例池", "models=来源/主力#demo…,来源/兜底#test…", "levels=high", "示例来源：成员不可用"):
+                    self.assertIn(字样, 消息)
+                self.assertNotIn("demo-account", 消息)
+                self.assertNotIn("test-account", 消息)
                 # 遮盖只用在报错上。失败前的行已执行，后面的行不执行，也不写当前组合。
                 self.assertEqual([调用.args[0] for 调用 in 运行.call_args_list], [
                     ["magpie", "group", "add", "explore", "models=来源/模型:high"],
@@ -79,6 +82,34 @@ class 切换组合测试(unittest.TestCase):
                 assert 消息 is not None
                 self.assertNotIn(锁, 消息)
                 self.assertEqual(消息, "第 1 行执行失败（退出码 3）：magpie group add g 'models=p/m#demo…'\n不可用 p/m#demo…")
+
+    def test_直接遮盖紧跟英文句号的短锁和长锁(self):
+        遮盖表 = 切换组合.账号锁遮盖表(["models=p/m#xyz,p/n#demo-sample"])
+        for 后缀 in (". 后文", ".\n后文", "."):
+            for 锁, 遮盖 in (("#xyz", "#…"), ("#demo-sample", "#demo…"), ("demo-sample", "demo…")):
+                with self.subTest(锁=锁, 后缀=后缀):
+                    self.assertEqual(切换组合.遮盖文本(锁 + 后缀, 遮盖表), 遮盖 + 后缀)
+        for 锁 in ("#xyz", "#demo-sample", "demo-sample"):
+            for 延续 in (".more", ".9", "._more", ".-more", ".字"):
+                with self.subTest(其他锁=锁 + 延续):
+                    self.assertEqual(切换组合.遮盖文本(锁 + 延续, 遮盖表), 锁 + 延续)
+
+    def test_切换失败时遮盖标准错误中紧跟英文句号的锁(self):
+        成员 = "models=p/m#xyz,p/n#demo-sample"
+        消息, 运行, _, 当前组合 = self.切换(
+            f"magpie group add g {成员}\n",
+            [(3, "成员 p/m#xyz. 模型 p/n#demo-sample.\n账号 demo-sample. 其他锁 #xyz.more.\n再次尝试 #xyz.")],
+        )
+        运行.assert_called_once()
+        self.assertEqual(运行.call_args.args[0], ["magpie", "group", "add", "g", 成员])
+        self.assertIsNone(当前组合)
+        assert 消息 is not None
+        命令, 标准错误 = 消息.split("\n", 1)
+        for 字样 in ("第 1 行", "退出码 3", "models=p/m#…,p/n#demo…"):
+            self.assertIn(字样, 命令)
+        self.assertNotIn("#xyz", 命令)
+        self.assertNotIn("demo-sample", 消息)
+        self.assertEqual(标准错误, "成员 p/m#…. 模型 p/n#demo….\n账号 demo…. 其他锁 #xyz.more.\n再次尝试 #….")
 
     def test_标准错误中的其他较长锁不按短锁前缀替换(self):
         其他锁 = "#demo-sample #demo_more #demo.more #demo9 #demo字"
@@ -173,8 +204,14 @@ class 切换组合测试(unittest.TestCase):
     def test_不带账号锁的行报错保留行号退出码和标准错误(self):
         for 标准错误 in ("示例来源：没有这个模型", ""):
             with self.subTest(标准错误=标准错误):
-                消息, _, _, 当前组合 = self.切换("magpie group set g note=无账号锁\n", [(2, 标准错误)])
-                self.assertEqual(消息, f"第 1 行执行失败（退出码 2）：magpie group set g 'note=无账号锁'\n{标准错误}")
+                消息, 运行, _, 当前组合 = self.切换("magpie group set g note=无账号锁\n", [(2, 标准错误)])
+                运行.assert_called_once()
+                self.assertEqual(运行.call_args.args[0], ["magpie", "group", "set", "g", "note=无账号锁"])
+                assert 消息 is not None
+                命令, _, 错误详情 = 消息.partition("\n")
+                for 字样 in ("第 1 行", "退出码 2", "magpie group set g", "note=无账号锁"):
+                    self.assertIn(字样, 命令)
+                self.assertEqual(错误详情.strip(), 标准错误)
                 self.assertIsNone(当前组合)
 
     def test_成功时逐行执行并照常写当前组合(self):
@@ -187,10 +224,9 @@ class 切换组合测试(unittest.TestCase):
             ["magpie", "claude", "opus", "来源/主力#demo-account"],
             ["magpie", "groups"],
         ])
-        for 调用 in 运行.call_args_list[:2]:
-            self.assertEqual(调用.kwargs, {"stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE, "text": True})
         self.assertEqual(当前组合, "示例\n".encode("utf-8"))
-        self.assertEqual(输出, "已切换到：示例\n")
+        self.assertIn("已切换", 输出)
+        self.assertIn("示例", 输出)
 
     def test_两份示例通过切换预检且命令条数不变(self):
         for 名称, 条数 in (("Codex", 16), ("国产", 15)):

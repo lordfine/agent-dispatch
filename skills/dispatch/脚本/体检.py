@@ -15,7 +15,7 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from 组合解析 import CommandFailure, Combination, config_root, load_config, load_current_combination, parse_magpie_claude_output, parse_magpie_claude_effort_output, parse_magpie_groups_output, redact_account_lock, run_cli, run_command, write_state
+from 组合解析 import CommandFailure, Combination, config_root, load_config, load_current_combination, parse_magpie_claude_output, parse_magpie_claude_effort_output, parse_magpie_claude_main_model, parse_magpie_groups_output, redact_account_lock, run_cli, run_command, write_state
 from 生效配置 import load_effective_config
 
 
@@ -79,9 +79,11 @@ def check_combination(timeout: float) -> tuple[bool, str]:
     if remaining <= 0:
         raise TimeoutError("组合一致检查超时")
     output = run_command(["magpie", "claude"], remaining)
-    # 别名都没单独设置时 magpie claude 只打印主模型一行，这是合法状态（2026-11-24 实测），交给比对报“未单独设置”，不当解析失败。
-    if "Claude Code" not in output:
-        raise ValueError("无法解析 magpie 的档位输出，需确认 CLI 输出格式")
+    # 别名都没单独设置时只打印主模型一行（2026-11-24 实测），交给后续比对报告未设置的别名。
+    try:
+        _ = parse_magpie_claude_main_model(output)
+    except ValueError:
+        raise ValueError("无法解析 magpie 的档位输出，需确认 CLI 输出格式") from None
     aliases = parse_magpie_claude_output(output)
     # group set 点到的组都交给比对：写了 models= 的在 member_specs 里，按成员比；没写的只查在不在。
     # 按文件顺序去重，报出来的先后才稳定。

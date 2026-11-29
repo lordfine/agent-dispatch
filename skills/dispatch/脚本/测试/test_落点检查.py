@@ -116,31 +116,58 @@ class 落点判定测试(unittest.TestCase):
 
     def test_GBK环境运行两个入口不崩溃且退出码符合约定(self):
         脚本目录 = Path(__file__).resolve().parents[1]
-        环境 = os.environ.copy()
-        环境["PYTHONIOENCODING"] = "gbk"
-        命令列表 = [
-            ([sys.executable, "-B", str(脚本目录 / "体检.py")], (0, 1)),
-            ([sys.executable, "-B", str(脚本目录 / "落点检查.py"), "--不通知"], (0, 1)),
-            ([sys.executable, "-B", str(脚本目录 / "落点检查.py"), "--precheck", "--不通知"], (1,)),
-        ]
-        for 命令, 允许退出码 in 命令列表:
-            with self.subTest(脚本=命令[2], 参数=命令[3:]):
-                结果 = subprocess.run(命令, env=环境, capture_output=True, timeout=120, check=False)
+        根 = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (根 / "检查配置.json").write_text("{}", encoding="utf-8")
+        组合目录 = 根 / "组合"
+        组合目录.mkdir()
+        (组合目录 / "当前组合.txt").write_text("示例\n", encoding="utf-8")
+        (组合目录 / "示例.txt").write_text("magpie group add g models=p/m\n", encoding="utf-8")
+        环境 = dict(os.environ, DISPATCH_CONFIG_DIR=str(根), PATH=str(根), PYTHONIOENCODING="gbk")
+        注入代码 = r"""
+import runpy
+import sys
+from unittest.mock import patch
+
+目录, 注入异常, 脚本, *参数 = sys.argv[1:]
+sys.path.insert(0, 目录)
+sys.argv = [脚本, *参数]
+输出 = {
+    ("magpie", "claude"): "Claude Code p/main\n",
+    ("magpie", "groups"): "  示例组  group/g  order  p/m\n",
+    ("magpie", "usage", "--csv", "--last", "1h"): "requested_model,provider,served_model,status\ngroup/g,p,m,200\n",
+}
+with patch("shutil.which", side_effect=lambda 名字: 名字 if 名字 == "magpie" else None), patch(
+    "组合解析.run_command", side_effect=lambda 命令, *参数: 输出[tuple(命令)]
+):
+    if 注入异常 == "是":
+        with patch("组合解析.load_config", side_effect=KeyError("不得输出的异常内容")):
+            runpy.run_path(脚本, run_name="__main__")
+    else:
+        runpy.run_path(脚本, run_name="__main__")
+"""
+
+        def 运行入口(文件名, *参数, 注入异常="否"):
+            return subprocess.run(
+                [sys.executable, "-B", "-c", 注入代码, str(脚本目录), 注入异常, str(脚本目录 / 文件名), *参数],
+                cwd=根, env=环境, capture_output=True, timeout=10, check=False,
+            )
+
+        for 文件名, 参数, 退出码, 提示 in (
+            ("体检.py", [], 0, "项正常"),
+            ("落点检查.py", ["--不通知"], 0, "落点正常"),
+            ("落点检查.py", ["--precheck", "--不通知"], 1, "落点正常"),
+        ):
+            with self.subTest(脚本=文件名, 参数=参数):
+                结果 = 运行入口(文件名, *参数)
                 标准输出 = 结果.stdout.decode("utf-8")
                 标准错误 = 结果.stderr.decode("utf-8")
-                self.assertIn(结果.returncode, 允许退出码, 标准错误)
+                self.assertEqual(结果.returncode, 退出码, 标准输出 + 标准错误)
                 self.assertNotIn("UnicodeEncodeError", 标准输出 + 标准错误)
                 self.assertNotIn("Traceback", 标准输出 + 标准错误)
-                self.assertTrue(标准输出.strip())
+                self.assertIn(提示, 标准输出)
         for 文件名 in ("体检.py", "落点检查.py"):
             with self.subTest(未捕获异常=文件名):
-                注入代码 = (
-                    "import runpy,sys; from unittest.mock import patch; "
-                    "sys.path.insert(0,sys.argv[1]); script=sys.argv[2]; sys.argv=[script]; "
-                    "with_patch=patch('组合解析.load_config',side_effect=KeyError('不得输出的异常内容')); "
-                    "with_patch.start(); runpy.run_path(script,run_name='__main__')"
-                )
-                结果 = subprocess.run([sys.executable, "-B", "-c", 注入代码, str(脚本目录), str(脚本目录 / 文件名)], env=环境, capture_output=True, timeout=10, check=False)
+                结果 = 运行入口(文件名, 注入异常="是")
                 self.assertEqual(结果.returncode, 2)
                 错误 = 结果.stderr.decode("utf-8")
                 self.assertIn("脚本错误", 错误)

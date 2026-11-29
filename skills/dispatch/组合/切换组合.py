@@ -8,8 +8,9 @@ WSL：    python3 ~/.claude/skills/dispatch/组合/切换组合.py Codex
 DISPATCH_CONFIG_DIR；默认 ~/.dispatch，那里还没有 config.toml 时用旧位置）下的 组合/，找不到再用本脚本同目录的示例组合；
 当前组合.txt 写回个人配置的 组合/（没有个人配置目录时写在本脚本同目录）。
 WSL 里没有 Linux 版 magpie 时，自动改用 Windows 的 magpie.exe（经 WSL 互通调用）。
-文件通过校验才会开始执行。执行失败时显示行号、实际执行的参数和退出码。命令和 magpie 的错误输出里都会
-遮盖账号锁，五位起保留前四位，四位及以下只显示 #…。
+文件通过校验才会开始执行。组合文件内的命令执行失败时，显示行号、实际执行的参数和退出码。
+这类报错和切换前的校验失败消息都会遮盖账号锁，五位起保留前四位，四位及以下只显示 #…。
+全部成功后，最后展示的 magpie groups 输出原样送到终端，保留其中的账号锁。
 """
 from __future__ import annotations
 
@@ -51,7 +52,8 @@ def 遮盖文本(文本: str, 账号锁们: dict[str, str]) -> str:
         ("" if 锁.startswith("#") else r"(?<![\w.#-])") + re.escape(锁)
         for 锁 in sorted(替换表, key=len, reverse=True)
     )
-    return re.sub(rf"(?:{样式})(?![\w.-])", lambda 匹配: 替换表[匹配[0]], 文本)
+    # 英文句号后还有名字字符才算锁的一部分，否则保留句号并遮盖锁。
+    return re.sub(rf"(?:{样式})(?![\w-]|\.[\w-])", lambda 匹配: 替换表[匹配[0]], 文本)
 
 
 def 报错并停止(行号: int, 原因: str, 参数: list[str], 账号锁们: dict[str, str], 原始错误: str | None = None) -> NoReturn:

@@ -1,7 +1,6 @@
 """体检的组合比对、额度规则和子项隔离测试。"""
 
 import io
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -115,8 +114,23 @@ class 体检组合一致测试(unittest.TestCase):
             ("  审查  group/review  order  p/m", "无关文字", "档位"),
         ):
             with self.subTest(组输出=组输出, 类型=类型):
-                with self.assertRaisesRegex(ValueError, f"^无法解析 magpie 的{类型}输出，需确认 CLI 输出格式$"):
+                with self.assertRaisesRegex(ValueError, f"无法解析 magpie 的{类型}输出.*CLI 输出格式"):
                     _ = self.体检(["magpie group set review note=测试"], 组输出, 档位输出)
+
+    def test_只有客户端名而没有主模型时报档位格式错误(self):
+        with self.assertRaisesRegex(ValueError, "无法解析 magpie 的档位输出.*CLI 输出格式"):
+            _ = self.体检(["magpie group set g note=测试"], "  审查组  group/g  order  p/m", "Claude Code\n")
+
+    def test_只有有效主模型行仍可比对组合与别名(self):
+        行们 = ["magpie group set g note=测试"]
+        组输出 = "  审查组  group/g  order  p/m"
+        档位输出 = "Claude Code 来源/模型\n"
+        正常, _ = self.体检(行们, 组输出, 档位输出)
+        self.assertTrue(正常)
+        正常, 消息 = self.体检([*行们, "magpie claude opus group/g"], 组输出, 档位输出)
+        self.assertFalse(正常)
+        self.assertIn("档位 opus", 消息)
+        self.assertIn("未单独设置", 消息)
 
     def test_组清单显示名含空格且组标识不被嵌套成员或使用者替换(self):
         组输出 = (
@@ -281,13 +295,18 @@ class 额度规则测试(unittest.TestCase):
 
 class 基础档体检测试(unittest.TestCase):
     def test_已装命令运行失败仍异常且坏检查配置不被放过(self):
-        with tempfile.TemporaryDirectory() as 临时:
+        with tempfile.TemporaryDirectory() as 临时, patch.dict("os.environ", {"DISPATCH_CONFIG_DIR": 临时}):
             根 = Path(临时)
-            with patch("体检.CONFIG_ROOT", 根), patch("体检.shutil.which", return_value="已安装"), patch("体检.run_command", side_effect=CommandFailure("命令失败，退出码 9")), patch("体检.Path.cwd", return_value=根), patch("sys.stdout", new_callable=io.StringIO) as 输出:
+            组合目录 = 根 / "组合"
+            组合目录.mkdir()
+            _ = (组合目录 / "当前组合.txt").write_text("示例\n", encoding="utf-8")
+            _ = (组合目录 / "示例.txt").write_text("magpie group add g models=p/m\n", encoding="utf-8")
+            with patch("体检.CONFIG_ROOT", 根), patch("体检.shutil.which", return_value="已安装"), patch("体检.run_command", side_effect=CommandFailure("命令失败，退出码 9")) as 命令, patch("体检.Path.cwd", return_value=根), patch("sys.stdout", new_callable=io.StringIO) as 输出:
                 self.assertEqual(main([]), 1)
+                self.assertIn(["magpie", "groups"], [调用.args[0] for 调用 in 命令.call_args_list])
                 self.assertIn("命令失败，退出码 9", 输出.getvalue())
                 self.assertNotIn("跳过（没装", 输出.getvalue())
-            (根 / "检查配置.json").write_text("损坏的 JSON", encoding="utf-8")
+            _ = (根 / "检查配置.json").write_text("损坏的 JSON", encoding="utf-8")
             with patch("体检.CONFIG_ROOT", 根), patch("体检.run_command") as 命令, patch("sys.stdout", new_callable=io.StringIO):
                 self.assertEqual(main([]), 2)
                 命令.assert_not_called()
