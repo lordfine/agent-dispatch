@@ -20,6 +20,7 @@ from 组合解析 import config_root, load_config, load_current_combination, nor
 
 
 DISPATCH_ROOT = Path(__file__).resolve().parents[1]
+CHECK_ERROR_GROUP = "__检查出错__"
 
 
 def parse_usage_csv(text: str) -> list[dict[str, str]]:
@@ -57,6 +58,23 @@ def count_direct_model_sessions(rows: list[dict[str, str]], main_model: str) -> 
     return dict(sorted(counts.items()))
 
 
+def _expand_members(members: list[str], groups: dict[str, list[str]], root_group: str) -> set[str]:
+    models: set[str] = set()
+    # 禁止沿池组绕回角色组，避免把角色组的后备成员算进第一顺位。
+    visited = {root_group}
+    pending = members.copy()
+    while pending:
+        member = normalize_model(pending.pop())
+        if not member.startswith("group/"):
+            models.add(member)
+            continue
+        name = normalize_target(member.removeprefix("group/"))
+        if name not in visited:
+            visited.add(name)
+            pending.extend(groups.get(name, []))
+    return models
+
+
 def analyze_usage(rows: list[dict[str, str]], groups: dict[str, list[str]], fallback_min_requests: int = 10, fallback_ratio: float = 0.3) -> list[dict[str, str]]:
     grouped: dict[str, Counter[str]] = {}
     for row in filter_request_rows(rows):
@@ -73,16 +91,18 @@ def analyze_usage(rows: list[dict[str, str]], groups: dict[str, list[str]], fall
         grouped.setdefault(name, Counter())[normalize_model(f"{provider}/{served}")] += 1
     issues: list[dict[str, str]] = []
     for name, counts in sorted(grouped.items()):
-        members = [normalize_model(member) for member in groups.get(name, [])]
+        members = groups.get(name, [])
         if not members:
             issues.append({"type": "unknown_group", "group": name, "message": f"落点异常：组 {name} 不在当前组合中（{sum(counts.values())} 次）"})
             continue
-        unknown = sorted(model for model in counts if model not in members)
+        first_models = _expand_members(members[:1], groups, name)
+        all_models = first_models | _expand_members(members[1:], groups, name)
+        unknown = sorted(counts.keys() - all_models)
         if unknown:
             details = "、".join(f"{model}（{counts[model]} 次）" for model in unknown)
             issues.append({"type": "out_of_group", "group": name, "message": f"落点异常：组 {name} 落到组外成员 {details}"})
         total = sum(counts.values())
-        fallback = total - counts[members[0]]
+        fallback = total - sum(counts[model] for model in first_models)
         if total > fallback_min_requests and fallback / total > fallback_ratio:
             details = "、".join(f"{model}（{count} 次）" for model, count in sorted(counts.items()))
             issues.append({"type": "fallback_ratio", "group": name, "message": f"兜底偏高：组 {name} 共 {total} 次，非第一顺位 {fallback} 次（{fallback / total:.1%}，阈值 {fallback_ratio:.1%}）；实际模型明细：{details}"})
@@ -137,6 +157,18 @@ def show_toast(messages: list[str]) -> tuple[bool, str]:
     return True, "Windows 通知已提交（是否显示未确认）"
 
 
+def _notify_issues(issues: list[dict[str, str]], interval: float) -> None:
+    state = config_root(DISPATCH_ROOT) / "状态" / "落点通知.json"
+    names = filter_notification_groups([issue["group"] for issue in issues], state, interval_seconds=interval, record=False)
+    if not names:
+        print("通知已去重：同组问题仍在通知间隔内")
+        return
+    notified, message = show_toast([issue["message"] for issue in issues if issue["group"] in names])
+    print(message)
+    if notified:
+        _ = filter_notification_groups(names, state, interval_seconds=interval)
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description="检查当前组合的实际落点，不调用模型", allow_abbrev=False)
@@ -148,11 +180,13 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return 1 if exc.code == 0 else 2
     precheck = args.precheck
+    interval = 3600  # 检查配置读取失败时沿用默认通知间隔。
     try:
         config = load_config(config_root(DISPATCH_ROOT) / "检查配置.json")
+        landing = config["落点检查"]
+        interval = landing.get("通知间隔秒", interval)
         combination = load_current_combination(DISPATCH_ROOT)
         text = run_command(["magpie", "usage", "--csv", "--last", args.窗口], config["检查超时秒"])
-        landing = config["落点检查"]
         rows = filter_request_rows(parse_usage_csv(text))
         main_model = parse_magpie_claude_main_model(run_command(["magpie", "claude"], config["检查超时秒"]))
         direct = count_direct_model_sessions(rows, main_model)
@@ -168,20 +202,23 @@ def main(argv: list[str] | None = None) -> int:
         for issue in issues:
             print(issue["message"])
         if not args.不通知:
-            state = config_root(DISPATCH_ROOT) / "状态" / "落点通知.json"
-            interval = landing["通知间隔秒"]
-            names = filter_notification_groups([issue["group"] for issue in issues], state, interval_seconds=interval, record=False)
-            if names:
-                notified, message = show_toast([issue["message"] for issue in issues if issue["group"] in names])
-                print(message)
-                if notified:
-                    filter_notification_groups(names, state, interval_seconds=interval)
-            else:
-                print("通知已去重：同组问题仍在通知间隔内")
+            _notify_issues(issues, interval)
         return 1
-    except (OSError, ValueError, RuntimeError, csv.Error, subprocess.SubprocessError) as exc:
-        message = str(exc) if isinstance(exc, (ValueError, RuntimeError)) else "读取文件或执行检查失败，请检查本机环境"
-        print(f"落点检查错误：{message}")
+    except Exception as exc:
+        if isinstance(exc, (ValueError, RuntimeError)):
+            reason = str(exc)
+        elif isinstance(exc, (OSError, csv.Error, subprocess.SubprocessError)):
+            reason = "读取文件或执行检查失败，请检查本机环境"
+        elif precheck:
+            reason = f"未预期异常（{type(exc).__name__}）"
+        else:
+            raise
+        print(f"落点检查错误：{reason}")
+        if precheck and not args.不通知:
+            try:
+                _notify_issues([{"group": CHECK_ERROR_GROUP, "message": f"检查本身出错：{reason}"}], interval)
+            except Exception as notification_error:
+                print(f"检查错误通知处理失败（{type(notification_error).__name__}）")
         return 1 if precheck else 2
 
 
