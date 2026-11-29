@@ -1,10 +1,10 @@
 {
-  "branch": "lordfine/v4-事项取证",
-  "head": "6a2ae09662d420fe3337037fe73474af4f9104aa",
-  "base": "6a2ae09662d420fe3337037fe73474af4f9104aa:",
+  "branch": "example/v4-事项取证",
+  "head": "0000000000000000000000000000000000000001",
+  "base": "0000000000000000000000000000000000000001:",
   "count": "0",
   "status": [
     "?? \"skills/dispatch/\\350\\204\\232\\346\\234\\254/\\346\\265\\213\\350\\257\\225/\\345\\244\\271\\345\\205\\267/\""
   ],
-  "gitDir": "C:/Users/用户/Desktop/杂活/agent-dispatch/.git/worktrees/v4-事项取证"
+  "gitDir": "C:/Users/用户/Desktop/杂活/示例项目/.git/worktrees/v4-事项取证"
 }

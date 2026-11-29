@@ -307,19 +307,42 @@ def orca_bot_directories(home: Path) -> list[Path]:
         return []
 
 
+BOT_SKILLS = ("dispatch", "dispatch-retro", "dispatch-feedback")
+
+
+def soul_dispatch_version(text: str) -> str | None:
+    # bot 内的体检可单独运行，派活标记规则与安装器的 找SOUL片段 一致。
+    markers = re.findall(r"^<!-- dispatch:(?:begin|end)\b[^\r\n]*", text.removeprefix(chr(0xFEFF)), re.M)
+    if not markers:
+        return None
+    if len(markers) == 2 and markers[1] == "<!-- dispatch:end -->":
+        begin = re.fullmatch(r"<!-- dispatch:begin (\S+) -->", markers[0])
+        if begin:
+            return begin[1]
+    raise ValueError("派活片段标记残缺、重复或顺序错误")
+
+
 def check_bot_skills() -> tuple[bool, str]:
     installations: set[tuple[str, str | None]] = set()
     details: list[str] = []
     soul_problems: list[str] = []
     invalid_installation = False
     for bot in orca_bot_directories(Path.home()):
-        skill = bot / "skills" / "dispatch"
-        if not skill.is_dir():
+        skills = bot / "skills"
+        missing = [skill for skill in BOT_SKILLS if not (skills / skill).is_dir()]
+        if len(missing) == len(BOT_SKILLS) and not any(
+            (skills / skill).exists() or (skills / skill).is_symlink() for skill in BOT_SKILLS
+        ):
             continue
         name = bot_display_name(bot)
+        if missing:
+            invalid_installation = True
+            details.append(f"{name}：缺少技能目录 {'、'.join(missing)}")
+        if "dispatch" in missing:
+            continue
         version = None
         try:
-            version, commit = read_bot_installation(skill / "安装信息.json")
+            version, commit = read_bot_installation(skills / "dispatch" / "安装信息.json")
         except ValueError as exc:
             invalid_installation = True
             details.append(f"{name}：版本 未知，提交 未知（{exc}）")
@@ -328,17 +351,22 @@ def check_bot_skills() -> tuple[bool, str]:
             details.append(f"{name}：{describe_bot_installation(version, commit)}")
 
         try:
-            soul = (bot / "SOUL.md").read_text(encoding="utf-8")
+            with (bot / "SOUL.md").open(encoding="utf-8", newline="") as file:
+                soul = file.read()
         except FileNotFoundError:
             soul = ""
         except (OSError, UnicodeError):
             soul_problems.append(f"{name} 的 SOUL.md 无法读取")
             continue
-        markers = re.findall(r"<!--\s*dispatch:begin[ \t]+(\S+)\s*-->", soul)
-        if not markers:
-            soul_problems.append(f"{name} 的 SOUL.md 没有派活标记")
-        elif version is not None and any(marker != version for marker in markers):
-            soul_problems.append(f"{name} 的 SOUL.md 标记版本 {'、'.join(markers)}，安装版本 {version}")
+        try:
+            marker_version = soul_dispatch_version(soul)
+        except ValueError as exc:
+            soul_problems.append(f"{name} 的 SOUL.md {exc}")
+        else:
+            if marker_version is None:
+                soul_problems.append(f"{name} 的 SOUL.md 没有派活标记")
+            elif version is not None and marker_version != version:
+                soul_problems.append(f"{name} 的 SOUL.md 标记版本 {marker_version}，安装版本 {version}")
 
     if not details:
         return False, "还没有 bot 装过派活技能，跑 安装.py --bot <名字>"
@@ -604,7 +632,10 @@ def check_main_bot_models(config: dict[str, object], *, now: datetime | None = N
     return True, f"{len(passed)} 个 bot：" + "、".join(passed)
 
 
-LEGACY_DISPATCH_PATH = re.compile(r"(?<![\w.-])\.(?:claude|agents)[/\\]+skills[/\\]+dispatch(?![\w-]|\.[\w.])", re.IGNORECASE)
+LEGACY_DISPATCH_PATH = re.compile(
+    r"(?<![\w.-])\.(?:claude|agents)[/\\]+skills[/\\]+dispatch(?:-retro|-feedback)?(?![\w.-])",
+    re.IGNORECASE,
+)
 
 
 def check_legacy_automations(timeout: float) -> tuple[bool, str]:

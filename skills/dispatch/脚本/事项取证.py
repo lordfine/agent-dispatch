@@ -723,17 +723,17 @@ def main(argv=None, *, execute=执行命令, speed_script=None):
         回执 = 查询器.orca("bot", "item", "show", str(参数.事项号))
         事项 = 对象(回执.get("item"))
     except 取证错误 as exc:
-        事项 = {}
+        退出码 = 2
         if exc.代码 == "not_found":
-            报告, 退出码 = {"错误": f"事项不存在（#{参数.事项号}）"}, 2
+            报告 = {"错误": f"事项不存在（#{参数.事项号}）"}
         elif exc.代码 == "命令不存在":
-            报告, 退出码 = {"错误": "找不到 orca 命令，v4 需要 Orca"}, 2
+            报告 = {"错误": "找不到 orca 命令，v4 需要 Orca"}
         else:
-            报告, 退出码 = {"事项": 取不到(exc)}, 0
+            报告 = {"事项": 取不到(exc)}
     else:
         所属bot = 字符串(对象(事项.get("owner")).get("name"))
         if not 事项:
-            报告, 退出码 = {"事项": 取不到("Orca 未返回事项对象")}, 0
+            报告, 退出码 = {"事项": 取不到("Orca 未返回事项对象")}, 2
         elif 参数.bot and 所属bot and 参数.bot != 所属bot:
             报告, 退出码 = {"错误": f"事项不存在（{参数.bot} 没有事项 #{参数.事项号}）"}, 2
         else:

@@ -25,7 +25,7 @@ from pathlib import Path
 
 仓库 = Path(__file__).resolve().parent
 技能列表 = ["dispatch", "dispatch-retro", "dispatch-feedback"]
-忽略 = shutil.ignore_patterns("__pycache__", "*.pyc", "本机", "当前组合.txt")
+忽略 = shutil.ignore_patterns("__pycache__", "*.pyc", "本机", "当前组合.txt", "安装信息.json")
 开始标记 = re.compile(r"<!-- dispatch:begin (\S+) -->")
 结束标记 = "<!-- dispatch:end -->"
 标记行 = re.compile(r"^<!-- dispatch:(?:begin|end)\b[^\r\n]*", re.M)
@@ -90,13 +90,29 @@ class 安装器:
     def __init__(self, 家目录: Path, 演练: bool):
         self.家目录 = 家目录
         self.演练 = 演练
-        self.备份根 = 家目录 / ".dispatch" / "备份" / f"{time.strftime('%Y%m%d-%H%M%S')}-安装前"
-        # 同一秒内再次升级也不能覆盖上一批备份；没有备份动作时不创建目录。
-        序号 = 1
-        while self.备份根.exists():
-            self.备份根 = 家目录 / ".dispatch" / "备份" / f"{time.strftime('%Y%m%d-%H%M%S')}-{序号}-安装前"
-            序号 += 1
+        self.备份时间 = time.strftime("%Y%m%d-%H%M%S")
+        self.备份根: Path | None = None
         self.记录: list[str] = []
+
+    def 分配备份根(self) -> Path:
+        父目录 = self.家目录 / ".dispatch" / "备份"
+        if not self.演练:
+            父目录.mkdir(parents=True, exist_ok=True)
+        序号 = 0
+        while True:
+            后缀 = f"-{序号}" if 序号 else ""
+            目录 = 父目录 / f"{self.备份时间}{后缀}-安装前"
+            if self.演练:
+                if not (目录.exists() or 目录.is_symlink()):
+                    return 目录
+            else:
+                try:
+                    目录.mkdir()
+                except FileExistsError:
+                    pass
+                else:
+                    return 目录
+            序号 += 1
 
     def 做(self, 说明: str, 动作=None):
         self.记录.append(说明)
@@ -105,6 +121,8 @@ class 安装器:
             动作()
 
     def 备份(self, 原: Path, 相对: str, *, 移动链接: bool = False, 复制: bool = False) -> Path:
+        if self.备份根 is None:
+            self.备份根 = self.分配备份根()
         目标 = self.备份根 / 相对
 
         def 动作():
@@ -125,31 +143,45 @@ class 安装器:
         信息路径 = "dispatch/安装信息.json"
 
         def 替换技能(暂存: Path | None):
-            for 名 in 技能列表:
-                目标 = 目标根 / 名
-                旧 = None
-                if 目标.exists() or 目标.is_symlink():
-                    旧 = self.备份(目标, f"{标签}/{名}", 移动链接=True)
-                self.做(f"安装 {标签}/{名}")
-                if 暂存 is not None:
-                    try:
+            旧技能: dict[Path, Path] = {}
+            已替换: set[Path] = set()
+            try:
+                for 名 in 技能列表:
+                    目标 = 目标根 / 名
+                    if 目标.exists() or 目标.is_symlink():
+                        旧技能[目标] = self.备份(目标, f"{标签}/{名}", 移动链接=True)
+                    self.做(f"安装 {标签}/{名}")
+                    if 暂存 is not None:
                         (暂存 / 名).rename(目标)
-                    except OSError:
-                        if 旧 is not None and not (目标.exists() or 目标.is_symlink()):
-                            shutil.move(str(旧), str(目标))
-                        raise
-            self.做(f"写入 {标签}/{信息路径}")
+                        已替换.add(目标)
+                self.做(f"写入 {标签}/{信息路径}")
+                if 暂存 is not None:
+                    (暂存 / "安装信息.json").replace(目标根 / 信息路径)
+            except OSError as 错误:
+                if 暂存 is not None:
+                    for 名 in reversed(技能列表):
+                        目标 = 目标根 / 名
+                        try:
+                            if 目标 in 已替换:
+                                目标.rename(暂存 / 名)
+                            if 目标 in 旧技能:
+                                if 目标.exists() or 目标.is_symlink():
+                                    raise FileExistsError(f"{目标} 已被占用")
+                                shutil.move(str(旧技能[目标]), str(目标))
+                        except OSError as 恢复错误:
+                            错误.add_note(f"恢复 {目标} 失败：{恢复错误}；备份目录：{self.备份根}")
+                raise
 
         if self.演练:
             替换技能(None)
             return
         目标根.mkdir(parents=True, exist_ok=True)
-        # 先把新技能和安装信息写全，再移开旧目录。
         with TemporaryDirectory(prefix=".dispatch-安装-", dir=目标根) as 临时:
             暂存 = Path(临时)
             for 名 in 技能列表:
                 shutil.copytree(仓库 / "skills" / 名, 暂存 / 名, ignore=忽略)
-            (暂存 / 信息路径).write_text(安装信息, encoding="utf-8", newline="\n")
+            # 安装信息单独暂存，全部技能就位后才写入生效目录。
+            (暂存 / "安装信息.json").write_text(安装信息, encoding="utf-8", newline="\n")
             替换技能(暂存)
 
     def 处理SOUL(self, bot目录: Path, 片段: str, 写入: bool):
@@ -435,7 +467,7 @@ def main(argv=None):
     elif 参数.演练:
         print("以上是演练，没有改任何文件。")
     else:
-        print("完成。" + (f"被替换的旧文件在 {装.备份根}" if 装.备份根.exists() else ""))
+        print("完成。" + (f"被替换的旧文件在 {装.备份根}" if 装.备份根 is not None else ""))
     if 宿主 in ("claude-code", "both"):
         if 个人配置 is not None:
             print(f"个人配置 {个人配置} 已存在，没动它。升级后可以输入 /dispatch-retro 复盘，看看要不要调整。")

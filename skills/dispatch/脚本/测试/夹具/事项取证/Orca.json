@@ -1,21 +1,21 @@
 {
-  "事项61": {
-    "id": "15e92d2e-23eb-4e8e-ae57-da8194d5f873",
+  "事项101": {
+    "id": "00000000-0000-4000-8000-000000000009",
     "ok": true,
     "result": {
       "item": {
-        "uid": "98b46d7c-2fdc-47b7-90f2-75804f9db0b9",
-        "number": 61,
+        "uid": "00000000-0000-4000-8000-000000000010",
+        "number": 101,
         "owner": {
-          "botId": "6dd78177-edf1-4276-884c-c678cee1732a",
-          "name": "agent-dispatch"
+          "botId": "00000000-0000-4000-8000-000000000011",
+          "name": "示例项目"
         },
         "title": "派 Codex worker 前核对速度档：改正手册里“默认不开 fast”的说法，体检加检查",
-        "description": "起因是事项 59（很多请求走 fast、ultrafast，Codex 周额度今天被烧光）。\n\n查清的事实：Orca 拉起的 Codex worker 用“Codex 这个 agent 记住的默认模型和它名下的选项”做启动种子，`--model`、`--effort` 只换模型和档位，速度档原样继承。本机这个默认值是 `codex-2/gpt-6.2-sol` 加 ultrafast，是 11-23 和 11-27 在 Orca 的普通对话里选模型时带进来的。11-28 到 11-29，reflux 的 33 个 Codex worker 全部按 ultrafast 跑，约 2,854 条请求，粗算占今天烧掉额度的三分之二。\n\n框架的三个漏洞：\n\n1. 手册 `参考/Orca.md` 第 17 行写着“默认不开 fast（11-10 作者定），要开须用户本人点名”。这只是规矩，没有任何检查兜着，读的人会当成环境保证。\n2. `worker-show` 的启动参数只有模型和档位，速度档不显示，派完核对不出来。\n3. 11-28 reflux 主会话反馈过“没传模型时 Orca 选到了 codex-2/gpt-6.2-sol”，当时只归档留给复盘，没有人去查这个默认值是什么。\n\n打算做的：\n\n- 手册：改正那一句话，写明速度档的来源；派 Codex 类型的 worker 之前先核对，派完从会话记录核对实际速度档，不是标准就停下报告。\n- 体检：加一项“Codex 默认速度档”，读 Orca 状态库里 Codex 记住的默认模型和它的速度档，不是标准档报异常；Orca 没装或读不到时跳过并说明。\n- 顺带处理 11-28 那条反馈的另一半：没传模型时 Orca 会用记住的默认模型（可能是已停用的来源），手册要写明这一点。\n\n怎么落地等负责人在事项 59 上选：先修本机已安装的技能、公开仓库另提小 PR；或并进 PR #1；或等复盘一起做。合并和发版仍然等复盘之后再定。\n",
+        "description": "复查示例环境的默认速度档，记录标准档与极速档。",
         "doneMeans": "手册不再把“Codex 默认不开 fast”写成保证，而是写明速度档来自 Orca 记住的 Codex 默认模型，派前要核对、派后从会话记录核对实际速度档；体检多一项“Codex 默认速度档”，Orca 记住的速度不是标准档时报异常；带测试、经过审查；本机已安装的技能同步到同一版",
         "status": "needs_you",
         "chat": {
-          "id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
+          "id": "00000000-0000-4000-8000-000000000012",
           "kind": "home",
           "title": "Home"
         },
@@ -23,9 +23,9 @@
         "links": [
           {
             "kind": "dispatch",
-            "ref": "ctx_ef7edd1e5388",
-            "latest": "ctx_c0947b6890b3",
-            "title": "事项 61 第二轮：按 Orca 的叠加规则改判断，读不了算没查到，认会话先认自己的编号",
+            "ref": "ctx_000000000003",
+            "latest": "ctx_000000000004",
+            "title": "事项 101 第二轮：按 Orca 的叠加规则改判断，读不了算没查到，认会话先认自己的编号",
             "state": "completed",
             "host": null,
             "startedAt": 1795946763000,
@@ -39,33 +39,33 @@
           "at": 1795944708762,
           "data": {
             "links": [
-              "dispatch:ctx_ef7edd1e5388"
+              "dispatch:ctx_000000000003"
             ]
           }
         }
       ]
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
-  "事项62": {
-    "id": "4245b502-c45d-4b1f-b916-360f865125b5",
+  "事项102": {
+    "id": "00000000-0000-4000-8000-000000000014",
     "ok": true,
     "result": {
       "item": {
-        "uid": "5cc27e7a-e083-48b2-8e8a-3b0311bfef0a",
-        "number": 62,
+        "uid": "00000000-0000-4000-8000-000000000015",
+        "number": 102,
         "owner": {
-          "botId": "6dd78177-edf1-4276-884c-c678cee1732a",
-          "name": "agent-dispatch"
+          "botId": "00000000-0000-4000-8000-000000000011",
+          "name": "示例项目"
         },
         "title": "派活框架适配 Orca bot，并和未合并的改动一起发大版本",
         "description": null,
-        "doneMeans": "设计和负责人对齐并落成文档；实现、审查、验证完成；PR #1、事项 61 和 bot 适配一起合并并发布新大版本（合并和发版须负责人确认）",
+        "doneMeans": "完成示例功能的实现和验证；发布 PR #1 须负责人确认。",
         "status": "in_progress",
         "chat": {
-          "id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
+          "id": "00000000-0000-4000-8000-000000000012",
           "kind": "home",
           "title": "Home"
         },
@@ -73,7 +73,7 @@
         "links": [
           {
             "kind": "dispatch",
-            "ref": "ctx_0e2cb3ff8af1",
+            "ref": "ctx_000000000001",
             "latest": null,
             "title": "复盘：量主会话和 worker 的 token 去向",
             "state": "completed",
@@ -83,7 +83,7 @@
           },
           {
             "kind": "dispatch",
-            "ref": "ctx_9cd21b261eef",
+            "ref": "ctx_000000000002",
             "latest": null,
             "title": "v4：按事项号只读取证脚本",
             "state": "working",
@@ -99,7 +99,7 @@
           "at": 1795951277229,
           "data": {
             "links": [
-              "dispatch:ctx_0e2cb3ff8af1"
+              "dispatch:ctx_000000000001"
             ]
           }
         },
@@ -108,38 +108,38 @@
           "at": 1795954440923,
           "data": {
             "links": [
-              "dispatch:ctx_9cd21b261eef"
+              "dispatch:ctx_000000000002"
             ]
           }
         }
       ]
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
-  "事项63": {
-    "id": "a1bad25f-164b-432d-b55e-5367e6efc990",
+  "事项103": {
+    "id": "00000000-0000-4000-8000-000000000016",
     "ok": true,
     "result": {
       "item": {
-        "uid": "643eab0a-0aad-4246-acca-532f65d6d743",
-        "number": 63,
+        "uid": "00000000-0000-4000-8000-000000000017",
+        "number": 103,
         "owner": {
-          "botId": "6dd78177-edf1-4276-884c-c678cee1732a",
-          "name": "agent-dispatch"
+          "botId": "00000000-0000-4000-8000-000000000011",
+          "name": "示例项目"
         },
-        "title": "主号额度到 90% 时停高价模型（个人配置，交给 magpie bot）",
+        "title": "等待示例 bot 提供改法",
         "description": null,
-        "doneMeans": "magpie bot 给出具体改法，负责人同意后由它改好并验证；70% 提醒是否弹出也核实过",
+        "doneMeans": "示例 bot 提供改法，负责人确认后完成验证。",
         "status": "waiting",
         "chat": {
-          "id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
+          "id": "00000000-0000-4000-8000-000000000012",
           "kind": "home",
           "title": "Home"
         },
         "wait": {
-          "text": "等 magpie bot 回改法（它回信会唤醒我），拿到后请负责人确认",
+          "text": "等示例 bot 回覆改法（它回信会唤醒我），拿到后请负责人确认",
           "at": 1795954096737
         },
         "links": []
@@ -147,26 +147,26 @@
       "events": []
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
-  "事项46": {
-    "id": "9b348fdd-d857-4257-afd2-6cf368c2a543",
+  "事项104": {
+    "id": "00000000-0000-4000-8000-000000000018",
     "ok": true,
     "result": {
       "item": {
-        "uid": "52d21c1b-cf9e-4131-ad2d-0076aaaafa27",
-        "number": 46,
+        "uid": "00000000-0000-4000-8000-000000000019",
+        "number": 104,
         "owner": {
-          "botId": "6dd78177-edf1-4276-884c-c678cee1732a",
-          "name": "agent-dispatch"
+          "botId": "00000000-0000-4000-8000-000000000011",
+          "name": "示例项目"
         },
         "title": "提交并推送“调用方定档”这批改动（18 个文件）",
-        "description": "改动在 `C:\\Users\\用户\\orca\\workspaces\\agent-dispatch\\parser-new-syntax`，分支 `lordfine/parser-new-syntax`，基线 v3.2.1（`5078ae3`）。\n\nPR：https://github.com/lordfine/agent-dispatch/pull/1 ，两个提交：`526d9ef`（调用方定档、解析和体检认全 magpie 写法）、`23289b4`（按 Sol 第一轮审查改掉必须改的 5 条）。20 个文件，+1081/−79。\n\n审查进度：第一轮 Sol 补审提出 5 条必须改、4 条建议改，已按负责人的决定处理（必须改的改在代码里；建议里的文档类改了，两条行为改动留给复盘、现状已写进文档）。第二轮 Sol 审查 2026-11-29 17:00 派出（dispatch `ctx_21763d30cdef`），结果回来记在这里。\n\n合并和发版等复盘之后再定。本机已安装的 Claude Code 技能已同步到 `23289b4` 这一版。\n",
+        "description": "示例功能的 PR：https://github.com/example/repo/pull/1 。",
         "doneMeans": "负责人定了怎么提交；按批准的几步做完（提交到功能分支、推送、开 PR），合并和发版另议",
         "status": "done",
         "chat": {
-          "id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
+          "id": "00000000-0000-4000-8000-000000000012",
           "kind": "home",
           "title": "Home"
         },
@@ -178,32 +178,32 @@
           "kind": "commented",
           "at": 1795895340521,
           "data": {
-            "text": "已提交、推送、开 PR。\n\n- 提交 526d9ef，分支 lordfine/parser-new-syntax，基线 v3.2.1，18 个文件，+729/−68。\n- PR：https://github.com/lordfine/agent-dispatch/pull/1 ，状态是可合并，仓库没有 CI 检查。\n- 提交前我搜过整份改动的新增行，没有私人路径、账号、带端口的网关地址、额度数字和机器名。\n- 推送时本机到 GitHub 的代理不稳，第三次才推上去；没有改任何代理设置。\n\nSol 补审还没派：本机在跑的 worker 现在是 9 个，超过上限 7。我建了一个定时检查“Sol 补审 PR #1：等 worker 有余量就派”：每 20 分钟预检一次在跑的 worker 数，有余量才启动一轮，把只读审查派出去。审查用 group/impl-strong，只有 Sol 一个成员，档位 xhigh，codex 忙时排队，不会落到 GLM。派出去之后这个检查自己删掉。\n\n审查结果回来后贴到这里，在那之前不合并。到 12-02 还没派出去就停掉这个检查，交给你定。"
+            "text": "已记录示例 PR。"
           }
         }
       ]
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
-  "事项57": {
-    "id": "c441a3c4-08e5-49bc-8bba-44b0fab31450",
+  "事项105": {
+    "id": "00000000-0000-4000-8000-000000000020",
     "ok": true,
     "result": {
       "item": {
-        "uid": "6897f052-fb76-4ddc-9a44-f8b75f4499f9",
-        "number": 57,
+        "uid": "00000000-0000-4000-8000-000000000021",
+        "number": 105,
         "owner": {
-          "botId": "5646ce2a-eaa5-407e-bf72-1b082cc33c10",
-          "name": "Forge队长"
+          "botId": "00000000-0000-4000-8000-000000000022",
+          "name": "另一项目 bot"
         },
         "title": "第四批联验的管理拒绝断言与准备阶段错误",
         "description": null,
-        "doneMeans": "核对两个治理拒绝入口的调用身份和状态语义，修正有证据的断言缺口；独立查明或界定恢复用例准备错误，隔离回归后向事项47交付。",
+        "doneMeans": "完成示例联验，记录结果。",
         "status": "planned",
         "chat": {
-          "id": "19cd4c75-04f3-4015-b601-6dac69084f44",
+          "id": "00000000-0000-4000-8000-000000000023",
           "kind": "home",
           "title": "Home"
         },
@@ -213,31 +213,31 @@
       "events": []
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
   "事项99999999": {
-    "id": "b1223f31-d1dd-4985-ac56-23a11e202e79",
+    "id": "00000000-0000-4000-8000-000000000024",
     "ok": false,
     "error": {
       "code": "not_found",
       "message": "No item 99999999 on this computer. `orca bot item list --all` lists them."
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
   "工作": {
-    "id": "9c2437fb-b75f-4ba0-a305-cefa24508aac",
+    "id": "00000000-0000-4000-8000-000000000025",
     "ok": true,
     "result": {
       "items": [
         {
-          "id": "6fbc4d4d-fb40-41c6-bc2e-88cd7d1f6518",
+          "id": "00000000-0000-4000-8000-000000000026",
           "title": "v4：按事项号只读取证脚本",
           "agent": "claude",
           "state": "working",
-          "dispatchId": "ctx_9cd21b261eef",
+          "dispatchId": "ctx_000000000002",
           "workspace": "v4-事项取证",
           "server": null,
           "pr": null,
@@ -248,11 +248,11 @@
           }
         },
         {
-          "id": "2bc11f5a-c4b5-413d-8071-87045a1c2364",
+          "id": "00000000-0000-4000-8000-000000000027",
           "title": "复盘：量主会话和 worker 的 token 去向",
           "agent": "codex",
           "state": "completed",
-          "dispatchId": "ctx_0e2cb3ff8af1",
+          "dispatchId": "ctx_000000000001",
           "workspace": null,
           "server": null,
           "pr": null,
@@ -263,11 +263,11 @@
           }
         },
         {
-          "id": "8333a5bb-e36f-43c5-9618-8e71e414f26c",
-          "title": "事项 61 第二轮：按 Orca 的叠加规则改判断，读不了算没查到，认会话先认自己的编号",
+          "id": "00000000-0000-4000-8000-000000000028",
+          "title": "事项 101 第二轮：按 Orca 的叠加规则改判断，读不了算没查到，认会话先认自己的编号",
           "agent": "claude",
           "state": "completed",
-          "dispatchId": "ctx_c0947b6890b3",
+          "dispatchId": "ctx_000000000004",
           "workspace": "codex-speed-tier",
           "server": null,
           "pr": null,
@@ -278,48 +278,48 @@
           }
         }
       ],
-      "botName": "agent-dispatch",
+      "botName": "示例项目",
       "workspaces": [
         {
-          "id": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4",
+          "id": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4",
           "name": "v4",
           "agent": null
         },
         {
-          "id": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier",
+          "id": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier",
           "name": "codex-speed-tier",
           "agent": "agent idle"
         },
         {
-          "id": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-安装器",
+          "id": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-安装器",
           "name": "v4-安装器",
           "agent": "agent working"
         },
         {
-          "id": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-落点检查",
+          "id": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-落点检查",
           "name": "v4-落点检查",
           "agent": "agent working"
         },
         {
-          "id": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-事项取证",
+          "id": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-事项取证",
           "name": "v4-事项取证",
           "agent": "agent working"
         }
       ]
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
   "详情": {
-    "ctx_9cd21b261eef": {
-      "id": "1eefcb58-6cef-4af8-8b47-34c6bfaea02c",
+    "ctx_000000000002": {
+      "id": "00000000-0000-4000-8000-000000000030",
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_9cd21b261eef",
-          "taskId": "task_0c7203113b91",
-          "runId": "run_72b44a10d9dd",
+          "id": "ctx_000000000002",
+          "taskId": "task_000000000002",
+          "runId": "run_000000000001",
           "retryOfDispatchId": null,
           "followUpOf": null,
           "dispatchedAt": "2026-11-29 12:14:00",
@@ -327,8 +327,8 @@
           "status": "dispatched"
         },
         "worker": {
-          "dispatchId": "ctx_9cd21b261eef",
-          "worktreeId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-事项取证",
+          "dispatchId": "ctx_000000000002",
+          "worktreeId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-事项取证",
           "startOptions": {
             "worktree": "new-child",
             "mode": {
@@ -339,19 +339,19 @@
             },
             "resolvedWorktreeId": null,
             "name": "v4-事项取证",
-            "repo": "id:ec31ecb1-6f50-40f1-8621-5a66c3546949",
-            "baseBranch": "lordfine/v4",
+            "repo": "id:00000000-0000-4000-8000-000000000029",
+            "baseBranch": "example/v4",
             "terminal": null,
             "agent": "claude",
             "launch": {
               "requested": {
                 "agent": "claude",
-                "model": "group/impl",
+                "model": "group/example",
                 "effort": "high"
               },
               "effective": {
                 "agent": "claude",
-                "model": "group/impl",
+                "model": "group/example",
                 "effort": "high"
               }
             },
@@ -371,24 +371,24 @@
               "kind": "terminal",
               "role": "agent",
               "action": "created",
-              "sessionId": "e4054a45-7893-4caf-93b4-97c9e737edfe"
+              "sessionId": "00000000-0000-4000-8000-000000000031"
             }
           ]
         },
         "handedOnTo": null
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "ctx_0e2cb3ff8af1": {
-      "id": "ad58f9f0-3b9c-4fb8-afa3-a4e5529fcd21",
+    "ctx_000000000001": {
+      "id": "00000000-0000-4000-8000-000000000032",
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_0e2cb3ff8af1",
-          "taskId": "task_92222a1aabb9",
-          "runId": "run_9041ee6ec47b",
+          "id": "ctx_000000000001",
+          "taskId": "task_000000000001",
+          "runId": "run_000000000002",
           "retryOfDispatchId": null,
           "followUpOf": null,
           "dispatchedAt": "2026-11-29 11:21:17",
@@ -396,8 +396,8 @@
           "status": "completed"
         },
         "worker": {
-          "dispatchId": "ctx_0e2cb3ff8af1",
-          "worktreeId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd",
+          "dispatchId": "ctx_000000000001",
+          "worktreeId": "folder:00000000-0000-4000-8000-000000000033",
           "startOptions": {
             "worktree": "current",
             "mode": {
@@ -406,7 +406,7 @@
               "reason": "chat_lineage",
               "detail": "Started a structured chat session worker. Workers started from a persistent agent's home, and their workers, run as structured chat sessions."
             },
-            "resolvedWorktreeId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd",
+            "resolvedWorktreeId": "folder:00000000-0000-4000-8000-000000000033",
             "name": null,
             "repo": null,
             "baseBranch": null,
@@ -420,7 +420,7 @@
               },
               "effective": {
                 "agent": "codex",
-                "model": "gpt-6.2-sol",
+                "model": "provider/model-a",
                 "effort": "high"
               }
             },
@@ -440,24 +440,24 @@
               "kind": "terminal",
               "role": "agent",
               "action": "created",
-              "sessionId": "322649f0-03d0-43a1-811f-9a916f7aee02"
+              "sessionId": "00000000-0000-4000-8000-000000000034"
             }
           ]
         },
         "handedOnTo": null
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "ctx_ef7edd1e5388": {
-      "id": "a8b37695-f960-40ad-8e7d-a75691f399f8",
+    "ctx_000000000003": {
+      "id": "00000000-0000-4000-8000-000000000035",
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_ef7edd1e5388",
-          "taskId": "task_ae652fea48d8",
-          "runId": "run_9041ee6ec47b",
+          "id": "ctx_000000000003",
+          "taskId": "task_000000000003",
+          "runId": "run_000000000002",
           "retryOfDispatchId": null,
           "followUpOf": null,
           "dispatchedAt": "2026-11-29 09:31:48",
@@ -465,8 +465,8 @@
           "status": "completed"
         },
         "worker": {
-          "dispatchId": "ctx_ef7edd1e5388",
-          "worktreeId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier",
+          "dispatchId": "ctx_000000000003",
+          "worktreeId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier",
           "startOptions": {
             "worktree": "new-child",
             "mode": {
@@ -477,19 +477,19 @@
             },
             "resolvedWorktreeId": null,
             "name": "codex-speed-tier",
-            "repo": "id:ec31ecb1-6f50-40f1-8621-5a66c3546949",
+            "repo": "id:00000000-0000-4000-8000-000000000029",
             "baseBranch": "main",
             "terminal": null,
             "agent": "claude",
             "launch": {
               "requested": {
                 "agent": "claude",
-                "model": "group/impl",
+                "model": "group/example",
                 "effort": "high"
               },
               "effective": {
                 "agent": "claude",
-                "model": "group/impl",
+                "model": "group/example",
                 "effort": "high"
               }
             },
@@ -509,46 +509,46 @@
               "kind": "terminal",
               "role": "agent",
               "action": "created",
-              "sessionId": "21b20761-4d3d-4b1c-b66c-ab21995a94e0"
+              "sessionId": "00000000-0000-4000-8000-000000000036"
             }
           ]
         },
-        "handedOnTo": "ctx_c0947b6890b3"
+        "handedOnTo": "ctx_000000000004"
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "ctx_c0947b6890b3": {
-      "id": "a3b97cff-58ce-4434-8873-8c5540d7e64d",
+    "ctx_000000000004": {
+      "id": "00000000-0000-4000-8000-000000000037",
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_c0947b6890b3",
-          "taskId": "task_f8eaf7b5ffa4",
-          "runId": "run_9041ee6ec47b",
+          "id": "ctx_000000000004",
+          "taskId": "task_000000000004",
+          "runId": "run_000000000002",
           "retryOfDispatchId": null,
-          "followUpOf": "ctx_ef7edd1e5388",
+          "followUpOf": "ctx_000000000003",
           "dispatchedAt": "2026-11-29 10:06:03",
           "completedAt": "2026-11-29T10:11:48.825Z",
           "status": "completed"
         },
         "worker": {
-          "dispatchId": "ctx_c0947b6890b3",
-          "worktreeId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier",
+          "dispatchId": "ctx_000000000004",
+          "worktreeId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier",
           "startOptions": {
-            "worktree": "id:ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier",
+            "worktree": "id:00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier",
             "mode": {
               "mode": "terminal",
               "preferred": "structured",
               "reason": "reused_terminal",
-              "detail": "--terminal names the chat orca_session_id:21b20761-4d3d-4b1c-b66c-ab21995a94e0; its task goes to that chat and no agent is launched."
+              "detail": "--terminal names the chat orca_session_id:00000000-0000-4000-8000-000000000036; its task goes to that chat and no agent is launched."
             },
-            "resolvedWorktreeId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier",
+            "resolvedWorktreeId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier",
             "name": null,
             "repo": null,
             "baseBranch": null,
-            "terminal": "structworker_5c47855b-525e-4172-a737-4dcc766ee579",
+            "terminal": "structworker_00000000-0000-4000-8000-000000000038",
             "agent": null,
             "launch": {
               "requested": {
@@ -585,129 +585,129 @@
         "handedOnTo": null
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     }
   },
   "派活": {
-    "task_0c7203113b91": {
+    "task_000000000002": {
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_9cd21b261eef",
-          "run_id": "run_72b44a10d9dd",
-          "task_id": "task_0c7203113b91",
-          "assignee_orca_session_id": "e4054a45-7893-4caf-93b4-97c9e737edfe",
-          "creator_orca_session_id": "4e823274-21dc-47ca-884f-79685dd3bf3e",
+          "id": "ctx_000000000002",
+          "run_id": "run_000000000001",
+          "task_id": "task_000000000002",
+          "assignee_orca_session_id": "00000000-0000-4000-8000-000000000031",
+          "creator_orca_session_id": "00000000-0000-4000-8000-000000000039",
           "follow_up_of_dispatch_id": null,
           "retry_of_dispatch_id": null,
-          "origin_ref": "bot-item:5cc27e7a-e083-48b2-8e8a-3b0311bfef0a"
+          "origin_ref": "bot-item:00000000-0000-4000-8000-000000000015"
         }
       }
     },
-    "task_92222a1aabb9": {
+    "task_000000000001": {
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_0e2cb3ff8af1",
-          "run_id": "run_9041ee6ec47b",
-          "task_id": "task_92222a1aabb9",
-          "assignee_orca_session_id": "322649f0-03d0-43a1-811f-9a916f7aee02",
-          "creator_orca_session_id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
+          "id": "ctx_000000000001",
+          "run_id": "run_000000000002",
+          "task_id": "task_000000000001",
+          "assignee_orca_session_id": "00000000-0000-4000-8000-000000000034",
+          "creator_orca_session_id": "00000000-0000-4000-8000-000000000012",
           "follow_up_of_dispatch_id": null,
           "retry_of_dispatch_id": null,
-          "origin_ref": "bot-item:5cc27e7a-e083-48b2-8e8a-3b0311bfef0a"
+          "origin_ref": "bot-item:00000000-0000-4000-8000-000000000015"
         }
       }
     },
-    "task_ae652fea48d8": {
+    "task_000000000003": {
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_ef7edd1e5388",
-          "run_id": "run_9041ee6ec47b",
-          "task_id": "task_ae652fea48d8",
-          "assignee_orca_session_id": "21b20761-4d3d-4b1c-b66c-ab21995a94e0",
-          "creator_orca_session_id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
+          "id": "ctx_000000000003",
+          "run_id": "run_000000000002",
+          "task_id": "task_000000000003",
+          "assignee_orca_session_id": "00000000-0000-4000-8000-000000000036",
+          "creator_orca_session_id": "00000000-0000-4000-8000-000000000012",
           "follow_up_of_dispatch_id": null,
           "retry_of_dispatch_id": null,
-          "origin_ref": "bot-item:98b46d7c-2fdc-47b7-90f2-75804f9db0b9"
+          "origin_ref": "bot-item:00000000-0000-4000-8000-000000000010"
         }
       }
     },
-    "task_f8eaf7b5ffa4": {
+    "task_000000000004": {
       "ok": true,
       "result": {
         "dispatch": {
-          "id": "ctx_c0947b6890b3",
-          "run_id": "run_9041ee6ec47b",
-          "task_id": "task_f8eaf7b5ffa4",
-          "assignee_orca_session_id": "21b20761-4d3d-4b1c-b66c-ab21995a94e0",
-          "creator_orca_session_id": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
-          "follow_up_of_dispatch_id": "ctx_ef7edd1e5388",
+          "id": "ctx_000000000004",
+          "run_id": "run_000000000002",
+          "task_id": "task_000000000004",
+          "assignee_orca_session_id": "00000000-0000-4000-8000-000000000036",
+          "creator_orca_session_id": "00000000-0000-4000-8000-000000000012",
+          "follow_up_of_dispatch_id": "ctx_000000000003",
           "retry_of_dispatch_id": null,
-          "origin_ref": "bot-item:98b46d7c-2fdc-47b7-90f2-75804f9db0b9"
+          "origin_ref": "bot-item:00000000-0000-4000-8000-000000000010"
         }
       }
     }
   },
   "任务": {
-    "run_72b44a10d9dd": {
+    "run_000000000001": {
       "ok": true,
       "result": {
         "tasks": [
           {
-            "id": "task_0c7203113b91",
+            "id": "task_000000000002",
             "status": "dispatched",
             "title": "v4：按事项号只读取证脚本",
-            "dispatchId": "ctx_9cd21b261eef",
-            "assignee": "structworker_94db86b1-1b78-4cef-a62d-90de7332d468"
+            "dispatchId": "ctx_000000000002",
+            "assignee": "structworker_00000000-0000-4000-8000-000000000040"
           }
         ],
-        "runId": "run_72b44a10d9dd"
+        "runId": "run_000000000001"
       }
     },
-    "run_9041ee6ec47b": {
+    "run_000000000002": {
       "ok": true,
       "result": {
         "tasks": [
           {
-            "id": "task_ae652fea48d8",
+            "id": "task_000000000003",
             "status": "completed",
-            "title": "事项 61 补丁：体检加 Codex 速度档检查，新脚本读 Orca 记住的速度档和会话记录里的实际速度档"
+            "title": "事项 101 补丁：体检加 Codex 速度档检查，新脚本读 Orca 记住的速度档和会话记录里的实际速度档"
           },
           {
-            "id": "task_f8eaf7b5ffa4",
+            "id": "task_000000000004",
             "status": "completed",
-            "title": "事项 61 第二轮：按 Orca 的叠加规则改判断，读不了算没查到，认会话先认自己的编号"
+            "title": "事项 101 第二轮：按 Orca 的叠加规则改判断，读不了算没查到，认会话先认自己的编号"
           },
           {
-            "id": "task_92222a1aabb9",
+            "id": "task_000000000001",
             "status": "completed",
             "title": "复盘：量主会话和 worker 的 token 去向"
           }
         ],
-        "runId": "run_9041ee6ec47b"
+        "runId": "run_000000000002"
       }
     }
   },
   "搜索": {
-    "ctx_9cd21b261eef": {
-      "id": "15b8f14e-22f6-4478-bd7c-e65cda62256c",
+    "ctx_000000000002": {
+      "id": "00000000-0000-4000-8000-000000000041",
       "ok": true,
       "result": {
         "kind": "results",
         "hits": [
           {
             "agent": "claude",
-            "sessionId": "a3fedb63-7e1d-47b7-ad24-5a3adf2783ec",
+            "sessionId": "00000000-0000-4000-8000-000000000001",
             "structuredSession": {
-              "sessionId": "e4054a45-7893-4caf-93b4-97c9e737edfe",
-              "workspaceId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-事项取证"
+              "sessionId": "00000000-0000-4000-8000-000000000031",
+              "workspaceId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-事项取证"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-agent-dispatch-v4-----\\a3fedb63-7e1d-47b7-ad24-5a3adf2783ec.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-示例项目-v4-----\\00000000-0000-4000-8000-000000000001.jsonl"
             }
           }
         ],
@@ -725,61 +725,61 @@
         "durationMs": 1.4442999996244907
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "ctx_0e2cb3ff8af1": {
-      "id": "3b0b58d0-6011-4d70-b009-05cc2f51c463",
+    "ctx_000000000001": {
+      "id": "00000000-0000-4000-8000-000000000042",
       "ok": true,
       "result": {
         "kind": "results",
         "hits": [
           {
             "agent": "claude",
-            "sessionId": "560d3789-87a5-4620-a422-7d0279d334dc",
+            "sessionId": "00000000-0000-4000-8000-000000000005",
             "structuredSession": {
-              "sessionId": "4e823274-21dc-47ca-884f-79685dd3bf3e",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000039",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\560d3789-87a5-4620-a422-7d0279d334dc.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000005.jsonl"
             }
           },
           {
             "agent": "codex",
-            "sessionId": "01a22709-b6c2-7c11-841e-6c7e4babf771",
+            "sessionId": "00000000-0000-4000-8000-000000000007",
             "structuredSession": {
-              "sessionId": "322649f0-03d0-43a1-811f-9a916f7aee02",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000034",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.codex\\sessions\\2026\\11\\29\\rollout-2026-11-29T19-21-17-01a22709-b6c2-7c11-841e-6c7e4babf771.jsonl"
+              "filePath": "C:\\Users\\用户\\.codex\\sessions\\2026\\11\\29\\rollout-2026-11-29T19-21-17-00000000-0000-4000-8000-000000000007.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "42fe8743-ba98-4e27-9a89-7fdee6e50770",
+            "sessionId": "00000000-0000-4000-8000-000000000004",
             "structuredSession": {
-              "sessionId": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000012",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\42fe8743-ba98-4e27-9a89-7fdee6e50770.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000004.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "a3fedb63-7e1d-47b7-ad24-5a3adf2783ec",
+            "sessionId": "00000000-0000-4000-8000-000000000001",
             "structuredSession": {
-              "sessionId": "e4054a45-7893-4caf-93b4-97c9e737edfe",
-              "workspaceId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-事项取证"
+              "sessionId": "00000000-0000-4000-8000-000000000031",
+              "workspaceId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-事项取证"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-agent-dispatch-v4-----\\a3fedb63-7e1d-47b7-ad24-5a3adf2783ec.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-示例项目-v4-----\\00000000-0000-4000-8000-000000000001.jsonl"
             }
           }
         ],
@@ -797,37 +797,37 @@
         "durationMs": 1.8075000001117587
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "ctx_ef7edd1e5388": {
-      "id": "8660e3d8-4eea-4015-a1f7-327fd8bf5737",
+    "ctx_000000000003": {
+      "id": "00000000-0000-4000-8000-000000000043",
       "ok": true,
       "result": {
         "kind": "results",
         "hits": [
           {
             "agent": "claude",
-            "sessionId": "42fe8743-ba98-4e27-9a89-7fdee6e50770",
+            "sessionId": "00000000-0000-4000-8000-000000000004",
             "structuredSession": {
-              "sessionId": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000012",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\42fe8743-ba98-4e27-9a89-7fdee6e50770.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000004.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "5467b0fa-a2cd-42c0-914c-8e136115707a",
+            "sessionId": "00000000-0000-4000-8000-000000000006",
             "structuredSession": {
-              "sessionId": "21b20761-4d3d-4b1c-b66c-ab21995a94e0",
-              "workspaceId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier"
+              "sessionId": "00000000-0000-4000-8000-000000000036",
+              "workspaceId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-agent-dispatch-codex-speed-tier\\5467b0fa-a2cd-42c0-914c-8e136115707a.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-示例项目-codex-speed-tier\\00000000-0000-4000-8000-000000000006.jsonl"
             }
           }
         ],
@@ -845,37 +845,37 @@
         "durationMs": 3.759499999694526
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "ctx_c0947b6890b3": {
-      "id": "828f6a28-83e6-41b1-8292-5f32e187646e",
+    "ctx_000000000004": {
+      "id": "00000000-0000-4000-8000-000000000044",
       "ok": true,
       "result": {
         "kind": "results",
         "hits": [
           {
             "agent": "claude",
-            "sessionId": "42fe8743-ba98-4e27-9a89-7fdee6e50770",
+            "sessionId": "00000000-0000-4000-8000-000000000004",
             "structuredSession": {
-              "sessionId": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000012",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\42fe8743-ba98-4e27-9a89-7fdee6e50770.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000004.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "5467b0fa-a2cd-42c0-914c-8e136115707a",
+            "sessionId": "00000000-0000-4000-8000-000000000006",
             "structuredSession": {
-              "sessionId": "21b20761-4d3d-4b1c-b66c-ab21995a94e0",
-              "workspaceId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/codex-speed-tier"
+              "sessionId": "00000000-0000-4000-8000-000000000036",
+              "workspaceId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/codex-speed-tier"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-agent-dispatch-codex-speed-tier\\5467b0fa-a2cd-42c0-914c-8e136115707a.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-示例项目-codex-speed-tier\\00000000-0000-4000-8000-000000000006.jsonl"
             }
           }
         ],
@@ -893,37 +893,37 @@
         "durationMs": 1.2452000007033348
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "fdb37461-7c4a-4523-b32b-1b8e0a20f67a": {
-      "id": "25568a38-a258-445d-869d-8da3cd36b73a",
+    "00000000-0000-4000-8000-000000000012": {
+      "id": "00000000-0000-4000-8000-000000000045",
       "ok": true,
       "result": {
         "kind": "results",
         "hits": [
           {
             "agent": "claude",
-            "sessionId": "42fe8743-ba98-4e27-9a89-7fdee6e50770",
+            "sessionId": "00000000-0000-4000-8000-000000000004",
             "structuredSession": {
-              "sessionId": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000012",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\42fe8743-ba98-4e27-9a89-7fdee6e50770.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000004.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "560d3789-87a5-4620-a422-7d0279d334dc",
+            "sessionId": "00000000-0000-4000-8000-000000000005",
             "structuredSession": {
-              "sessionId": "4e823274-21dc-47ca-884f-79685dd3bf3e",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000039",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\560d3789-87a5-4620-a422-7d0279d334dc.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000005.jsonl"
             }
           }
         ],
@@ -941,49 +941,49 @@
         "durationMs": 14.348699999973178
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     },
-    "4e823274-21dc-47ca-884f-79685dd3bf3e": {
-      "id": "b0401b25-3b1e-493e-9743-d2812fa20612",
+    "00000000-0000-4000-8000-000000000039": {
+      "id": "00000000-0000-4000-8000-000000000046",
       "ok": true,
       "result": {
         "kind": "results",
         "hits": [
           {
             "agent": "claude",
-            "sessionId": "42fe8743-ba98-4e27-9a89-7fdee6e50770",
+            "sessionId": "00000000-0000-4000-8000-000000000004",
             "structuredSession": {
-              "sessionId": "fdb37461-7c4a-4523-b32b-1b8e0a20f67a",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000012",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\42fe8743-ba98-4e27-9a89-7fdee6e50770.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000004.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "560d3789-87a5-4620-a422-7d0279d334dc",
+            "sessionId": "00000000-0000-4000-8000-000000000005",
             "structuredSession": {
-              "sessionId": "4e823274-21dc-47ca-884f-79685dd3bf3e",
-              "workspaceId": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd"
+              "sessionId": "00000000-0000-4000-8000-000000000039",
+              "workspaceId": "folder:00000000-0000-4000-8000-000000000033"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-agent-dispatch\\560d3789-87a5-4620-a422-7d0279d334dc.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户--orca-bots-示例项目\\00000000-0000-4000-8000-000000000005.jsonl"
             }
           },
           {
             "agent": "claude",
-            "sessionId": "a3fedb63-7e1d-47b7-ad24-5a3adf2783ec",
+            "sessionId": "00000000-0000-4000-8000-000000000001",
             "structuredSession": {
-              "sessionId": "e4054a45-7893-4caf-93b4-97c9e737edfe",
-              "workspaceId": "ec31ecb1-6f50-40f1-8621-5a66c3546949::C:/Users/用户/orca/workspaces/agent-dispatch/v4-事项取证"
+              "sessionId": "00000000-0000-4000-8000-000000000031",
+              "workspaceId": "00000000-0000-4000-8000-000000000029::C:/Users/用户/orca/workspaces/示例项目/v4-事项取证"
             },
             "source": {
               "presence": "present",
-              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-agent-dispatch-v4-----\\a3fedb63-7e1d-47b7-ad24-5a3adf2783ec.jsonl"
+              "filePath": "C:\\Users\\用户\\.claude\\projects\\C--Users-用户-orca-workspaces-示例项目-v4-----\\00000000-0000-4000-8000-000000000001.jsonl"
             }
           }
         ],
@@ -1001,19 +1001,19 @@
         "durationMs": 3.0261000003665686
       },
       "_meta": {
-        "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+        "runtimeId": "00000000-0000-4000-8000-000000000013"
       }
     }
   },
   "工作区": {
-    "id": "696b6b9b-1ec8-48e4-849b-d74714822100",
+    "id": "00000000-0000-4000-8000-000000000047",
     "ok": true,
     "result": {
       "worktree": {
-        "id": "folder:d19d4830-6847-4e81-be7a-5d39abb055cd",
-        "path": "C:\\Users\\用户\\.orca\\bots\\agent-dispatch",
+        "id": "folder:00000000-0000-4000-8000-000000000033",
+        "path": "C:\\Users\\用户\\.orca\\bots\\示例项目",
         "git": {
-          "path": "C:\\Users\\用户\\.orca\\bots\\agent-dispatch",
+          "path": "C:\\Users\\用户\\.orca\\bots\\示例项目",
           "head": "",
           "branch": "",
           "isBare": false,
@@ -1022,19 +1022,19 @@
       }
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   },
   "自动化": {
-    "id": "f04bb8dc-5dae-4538-84cd-8bbbf26043d3",
+    "id": "00000000-0000-4000-8000-000000000048",
     "ok": true,
     "result": {
       "automations": [
         {
-          "id": "5369fac1-8978-4253-b7a5-867e8a2df534",
-          "name": "复查事项57返工名额",
+          "id": "00000000-0000-4000-8000-000000000049",
+          "name": "复查事项105返工名额",
           "bot": {
-            "botId": "5646ce2a-eaa5-407e-bf72-1b082cc33c10",
+            "botId": "00000000-0000-4000-8000-000000000022",
             "runsIn": "chat",
             "resultsTo": "chat"
           },
@@ -1051,7 +1051,7 @@
       "orphanCount": 0
     },
     "_meta": {
-      "runtimeId": "114f9346-4699-473f-a99d-a29ee2d1e3c9"
+      "runtimeId": "00000000-0000-4000-8000-000000000013"
     }
   }
 }

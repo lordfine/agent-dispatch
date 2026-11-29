@@ -80,20 +80,20 @@ class 安装测试(unittest.TestCase):
         self.assertNotIn("未选中的 bot", 输出)
 
     def test_未知bot列出已有bot并保持文件树(self):
-        self.建bot("forge", "Forge队长", "codex")
+        self.建bot("demo", "示例队长", "codex")
         前 = 快照(self.家)
-        码, 输出 = self.运行("--宿主", "both", "--bot", "Forge队长", "--bot", "不存在")
+        码, 输出 = self.运行("--宿主", "both", "--bot", "示例队长", "--bot", "不存在")
         self.assertEqual(码, 2)
-        for 片段 in ("不存在", "Forge队长", "codex", "forge"):
+        for 片段 in ("不存在", "示例队长", "codex", "demo"):
             self.assertIn(片段, 输出)
         self.assertEqual(快照(self.家), 前)
 
     def test_无目标列出用法并保持文件树(self):
-        self.建bot("forge", "Forge队长", "codex")
+        self.建bot("demo", "示例队长", "codex")
         前 = 快照(self.家)
         码, 输出 = self.运行("--宿主", "both")
         self.assertEqual(码, 2)
-        for 片段 in ("Forge队长", "--bot", "--全部bot"):
+        for 片段 in ("示例队长", "--bot", "--全部bot"):
             self.assertIn(片段, 输出)
         self.assertEqual(快照(self.家), 前)
 
@@ -106,7 +106,7 @@ class 安装测试(unittest.TestCase):
         self.assertEqual(快照(self.家), {})
 
     def test_全部bot没有装过的目标时提示用bot(self):
-        self.建bot("forge", "Forge队长")
+        self.建bot("demo", "示例队长")
         前 = 快照(self.家)
         码, 输出 = self.运行("--宿主", "both", "--全部bot")
         self.assertEqual(码, 2)
@@ -114,8 +114,8 @@ class 安装测试(unittest.TestCase):
         self.assertEqual(快照(self.家), 前)
 
     def test_技能装进bot并写含版本提交和时间的安装信息(self):
-        目录 = self.建bot("forge", "Forge队长")
-        码, 输出 = self.运行("--bot", "Forge队长", "--宿主", "both")
+        目录 = self.建bot("demo", "示例队长")
+        码, 输出 = self.运行("--bot", "示例队长", "--宿主", "both")
         self.assertEqual(码, 0, 输出)
         self.assertIn("从这个 bot 的下一个新聊天起生效", 输出)
         技能根 = 目录 / "skills"
@@ -136,21 +136,21 @@ class 安装测试(unittest.TestCase):
         self.assertFalse((self.家 / ".agents/skills").exists())
 
     def test_已有bot技能整目录备份后替换(self):
-        目录 = self.建bot("forge", "Forge队长")
+        目录 = self.建bot("demo", "示例队长")
         旧技能 = 目录 / "skills/dispatch"
         (旧技能 / "子目录").mkdir(parents=True)
         (旧技能 / "SKILL.md").write_bytes(b"old skill\n")
         (旧技能 / "子目录/旧.txt").write_bytes(b"keep me\n")
         原技能 = 快照(旧技能)
-        码, 输出 = self.运行("--bot", "Forge队长", "--宿主", "claude-code")
+        码, 输出 = self.运行("--bot", "示例队长", "--宿主", "claude-code")
         self.assertEqual(码, 0, 输出)
-        备份, = (self.家 / ".dispatch/备份").glob("*-安装前/bots/forge/skills/dispatch")
+        备份, = (self.家 / ".dispatch/备份").glob("*-安装前/bots/demo/skills/dispatch")
         self.assertEqual(快照(备份), 原技能)
         self.assertEqual((旧技能 / "SKILL.md").read_bytes(), (根 / "skills/dispatch/SKILL.md").read_bytes())
         self.assertFalse((旧技能 / "子目录").exists())
 
     def test_旧全局技能默认保留且可移入备份(self):
-        目录 = self.建bot("forge", "Forge队长")
+        目录 = self.建bot("demo", "示例队长")
         全局 = (".claude/skills", ".agents/skills")
         for 标签 in 全局:
             for 名 in ("dispatch", "dispatch-feedback", "dispatch-retro", "用户技能"):
@@ -158,7 +158,7 @@ class 安装测试(unittest.TestCase):
                 旧.mkdir(parents=True)
                 (旧 / "SKILL.md").write_bytes(b"legacy\n")
         前 = {标签: 快照(self.家 / 标签) for 标签 in 全局}
-        参数 = ("--bot", "Forge队长", "--宿主", "claude-code")
+        参数 = ("--bot", "示例队长", "--宿主", "claude-code")
         码, 输出 = self.运行(*参数)
         self.assertEqual(码, 0, 输出)
         self.assertEqual(输出.count("--清理旧技能"), 1)
@@ -203,6 +203,47 @@ class 安装测试(unittest.TestCase):
         self.assertIn("SOUL 片段已是最新", 输出)
         self.assertEqual(SOUL.read_bytes(), 原文 + b"\n\n" + SOUL片段 + b"\n")
         self.assertEqual(list((self.家 / ".dispatch/备份").glob("*/bots/测试bot/SOUL.md")), [备份])
+
+    def test_同秒开始的两次安装各自保留SOUL原件(self):
+        SOUL = self.bot / "SOUL.md"
+        原文们 = ["第一次的原文\n", "第二次的原文\n"]
+        with patch.object(安装.time, "strftime", return_value="20260101-000000"):
+            安装批次 = [安装.安装器(self.家, False), 安装.安装器(self.家, False)]
+            with contextlib.redirect_stdout(io.StringIO()):
+                for 批次, 原文 in zip(安装批次, 原文们):
+                    SOUL.write_text(原文, encoding="utf-8", newline="\n")
+                    批次.处理SOUL(self.bot, SOUL片段.decode("utf-8"), True)
+        备份们 = sorted(备份.read_text(encoding="utf-8") for 备份 in (self.家 / ".dispatch/备份").rglob("SOUL.md"))
+        self.assertEqual(备份们, 原文们)
+
+    def test_后续技能替换失败后整组恢复且旧安装信息不变(self):
+        技能根 = self.bot / "skills"
+        原重命名 = Path.rename
+        旧安装信息 = '{"版本": "3.0.0", "提交": null}\n'
+        for 失败技能 in ("dispatch-retro", "dispatch-feedback"):
+            for 有旧版本 in (False, True):
+                with self.subTest(失败技能=失败技能, 有旧版本=有旧版本):
+                    技能根.mkdir(exist_ok=True)
+                    if 有旧版本:
+                        for 名 in 安装.技能列表:
+                            旧技能 = 技能根 / 名
+                            旧技能.mkdir(exist_ok=True)
+                            (旧技能 / "SKILL.md").write_text(f"旧版 {名}\n", encoding="utf-8", newline="\n")
+                        (技能根 / "dispatch/安装信息.json").write_text(旧安装信息, encoding="utf-8", newline="\n")
+                    原技能 = 快照(技能根)
+                    安装信息出现 = []
+
+                    def 替换(路径, 目标):
+                        if 路径.parent.parent == 技能根 and 目标 == 技能根 / 失败技能:
+                            安装信息出现.append((技能根 / "dispatch/安装信息.json").exists())
+                            raise PermissionError("模拟替换失败")
+                        return 原重命名(路径, 目标)
+
+                    with patch.object(Path, "rename", 替换), self.assertRaisesRegex(PermissionError, "模拟替换失败"):
+                        self.跑("--宿主", "claude-code")
+                    回滚完整 = 快照(技能根) == 原技能
+                    安装.shutil.rmtree(技能根)
+                    self.assertEqual((回滚完整, 安装信息出现), (True, [False]))
 
     def test_SOUL不存在时只在要求写入后新建(self):
         SOUL = self.bot / "SOUL.md"
@@ -503,7 +544,7 @@ class 安装测试(unittest.TestCase):
         self.跑("--宿主", "codex")
         self.assertEqual(len(list((self.家 / ".codex/agents").glob("*.toml"))), 7)
 
-    def test_假仓库特殊正文转义(self):
+    def test_假仓库没有Git提交且保留特殊正文转义(self):
         假 = Path(self.临时.name) / "假仓库"
         (假 / "agents").mkdir(parents=True)
         正文 = '  正文 """ 和 ' + "'''" + ' 路径 C:\\目录\\文件\n末尾\n'
@@ -516,8 +557,13 @@ class 安装测试(unittest.TestCase):
             "<!-- dispatch:begin 9.8.7 -->\n假仓库的片段\n<!-- dispatch:end -->\n",
             encoding="utf-8", newline="\n",
         )
-        with patch.object(安装, "仓库", 假):
+        with (
+            patch.object(安装, "仓库", 假),
+            patch.object(安装.subprocess, "check_output", side_effect=subprocess.CalledProcessError(128, "git")) as 查提交,
+        ):
             self.assertEqual(self.跑("--宿主", "codex")[0], 0)
+        查提交.assert_called_once()
+        self.assertEqual(查提交.call_args.kwargs["cwd"], 假)
         信息 = json.loads((self.bot / "skills/dispatch/安装信息.json").read_text(encoding="utf-8"))
         self.assertEqual(信息["版本"], "9.8.7")
         self.assertIsNone(信息["提交"])

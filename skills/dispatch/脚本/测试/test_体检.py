@@ -1,5 +1,6 @@
 """体检的组合比对、额度规则和子项隔离测试。"""
 
+import contextlib
 import io
 import json
 import os
@@ -46,7 +47,8 @@ class 体检入口测试(unittest.TestCase):
     def 安装bot(self, 目录名: str, *, 版本: str = "4.0.0", 提交: str | None = "123456789abc", SOUL版本: str | None = "4.0.0") -> Path:
         bot = self.家目录 / ".orca" / "bots" / 目录名
         技能 = bot / "skills" / "dispatch"
-        技能.mkdir(parents=True)
+        for 名 in ("dispatch", "dispatch-retro", "dispatch-feedback"):
+            (bot / "skills" / 名).mkdir(parents=True)
         _ = (bot / "bot.json").write_text(json.dumps({"name": f"{目录名} bot", "agent": "codex"}), encoding="utf-8")
         正文 = f"<!-- dispatch:begin {SOUL版本} -->\n<!-- dispatch:end -->\n" if SOUL版本 else "# bot\n"
         _ = (bot / "SOUL.md").write_text(正文, encoding="utf-8", newline="\n")
@@ -235,8 +237,8 @@ class 体检组合一致测试(unittest.TestCase):
     def test_别名都未单独设置时报不一致而非解析失败(self):
         from 体检 import check_combination
         输出 = {"groups": "  审查  group/review  order · stays turn  p/主:xhigh → p/备:xhigh\n",
-              "claude": "  Claude Code  来源乙/deepseek-flash  ·  effort medium  ·  permission mode bypassPermissions  ~\\.claude\\settings.json\n"}
-        组合 = {"member_specs": {"review": ["p/主:xhigh", "p/备:xhigh"]}, "claude": {"opus": "来源乙/glm-5.4"}, "claude_effort": {}, "commands": []}
+              "claude": "  Claude Code  provider/model-a  ·  effort medium  ·  permission mode bypassPermissions  ~\\.claude\\settings.json\n"}
+        组合 = {"member_specs": {"review": ["p/主:xhigh", "p/备:xhigh"]}, "claude": {"opus": "provider/model-b"}, "claude_effort": {}, "commands": []}
         with patch("体检.load_current_combination", return_value=组合), patch("体检.run_command", side_effect=lambda 命令, *_: 输出[命令[1]]):
             正常, 消息 = check_combination(30)
         self.assertFalse(正常)
@@ -328,12 +330,27 @@ class 额度规则测试(体检入口测试):
         with self.assertRaises(ValueError):
             parse_orca_status('{"ok": true, "result": {"runtime": {}, "app": null}}')
 
-    def test_一项超时仍然执行其他项(self):
-        with tempfile.TemporaryDirectory() as 临时目录:
-            配置 = {"检查超时秒": 30, "远程环境": [], "扩展检查": []}
-            with patch("体检.CONFIG_ROOT", Path(临时目录)), patch("体检.shutil.which", side_effect=lambda 命令: 命令), patch("体检.load_config", return_value=配置), patch("体检.load_current_combination", return_value={"groups": {}, "member_specs": {}, "claude": {}}), patch("体检.check_magpie", side_effect=TimeoutError("超时")), patch("体检.check_combination", return_value=(True, "一致")), patch("体检.check_orca", return_value=(True, "运行中")), patch("体检.check_workers", return_value=(True, "空闲")), patch("体检.check_mcp", return_value=(True, "正常")) as 后项, patch("体检.run_command", return_value='{"ok":true,"result":{"automations":[]}}'), patch("体检.STATE_ROOT", Path(临时目录)), patch("sys.stdout", new_callable=io.StringIO):
-                self.assertEqual(main([]), 1)
-                后项.assert_called_once()
+    def test_一项超时仍执行其他项且隔离外部项目配置(self):
+        项目 = self.家目录 / "外部项目"
+        项目.mkdir()
+        (项目 / ".dispatch.toml").write_text("version = [\n", encoding="utf-8", newline="\n")
+        with (
+            contextlib.chdir(项目),
+            patch("体检.Path.cwd", return_value=self.家目录),
+            patch("体检.CONFIG_ROOT", self.家目录),
+            patch("体检.shutil.which", side_effect=lambda 命令: 命令),
+            patch("体检.check_magpie", side_effect=TimeoutError("超时")),
+            patch("体检.check_combination", return_value=(True, "一致")),
+            patch("体检.check_orca", return_value=(True, "运行中")),
+            patch("体检.check_workers", return_value=(True, "空闲")),
+            patch("体检.check_mcp", return_value=(True, "正常")) as 后项,
+            patch("体检.run_command", return_value='{"ok":true,"result":{"automations":[]}}'),
+            patch("sys.stdout", new_callable=io.StringIO) as 输出,
+        ):
+            self.assertEqual(main([]), 1)
+            后项.assert_called_once()
+        self.assertIn("✗ magpie：超时", 输出.getvalue())
+        self.assertIn("✓ 派活配置：没有个人或项目配置，使用默认约定", 输出.getvalue())
 
 
 class 基础档体检测试(体检入口测试):
@@ -426,22 +443,22 @@ class 基础档体检测试(体检入口测试):
                 self.assertIn("共 2 条，跑 生效配置.py 看全部", 输出.getvalue())
 
 
-# 来自本机 Orca 1.4.282 的 automations list --json，只留检验用的字段，移除提示词正文。
+# 按 Orca automations list --json 的结构构造的合成回执。
 自动化列表片段 = r"""{
   "ok": true,
   "result": {
     "automations": [
       {
-        "id": "80a6abe5-60e3-4933-bb75-00fb4c106909",
+        "id": "00000000-0000-4000-8000-000000000001",
         "name": "落点检查（每小时）",
         "prompt": "",
         "precheck": {
-          "command": "python C:\\Users\\Administrator\\.claude\\skills\\dispatch\\脚本\\落点检查.py --precheck",
+          "command": "python C:\\Users\\示例用户\\.claude\\skills\\dispatch\\脚本\\落点检查.py --precheck",
           "timeoutSeconds": 120
         }
       }
     ],
-    "items": [{"automationId": "80a6abe5-60e3-4933-bb75-00fb4c106909", "selector": {"kind": "self"}}],
+    "items": [{"automationId": "00000000-0000-4000-8000-000000000001", "selector": {"kind": "self"}}],
     "orphanCount": 0
   }
 }"""
@@ -484,6 +501,19 @@ class V4体检测试(体检入口测试):
         self.assertIn("✓ bot 技能：2 个 bot，版本 4.0.0，提交 1234567", 输出)
         self.assertNotIn("123456789abc", 输出)
 
+    def test_bot只安装了部分技能时报异常并列出缺失目录(self):
+        for 名 in ("dispatch", "dispatch-retro", "dispatch-feedback"):
+            with self.subTest(缺失=名):
+                bot名 = f"缺少{名}"
+                技能根 = self.安装bot(bot名).parents[1]
+                if 名 == "dispatch":
+                    (技能根 / 名 / "安装信息.json").unlink()
+                (技能根 / 名).rmdir()
+                退出码, 输出 = self.运行体检()
+                self.assertEqual(退出码, 1)
+                self.assertIn("✗ bot 技能：", 输出)
+                self.assertIn(f"{bot名} bot：缺少技能目录 {名}", 输出)
+
     def test_bot技能接受空提交(self):
         self.安装bot("项目", 提交=None)
         退出码, 输出 = self.运行体检()
@@ -496,7 +526,9 @@ class V4体检测试(体检入口测试):
         for 版本, 提交, 短提交 in (("4.1.0", None, "null"), ("4.0.0", "1234567abcde", "1234567")):
             with self.subTest(版本=版本, 提交=提交):
                 _ = 安装信息.write_text(json.dumps({"版本": 版本, "提交": 提交, "时间": "2026-11-29T00:00:00Z"}), encoding="utf-8")
-                _ = (安装信息.parents[2] / "SOUL.md").write_text(f"<!-- dispatch:begin {版本} -->\n", encoding="utf-8", newline="\n")
+                _ = (安装信息.parents[2] / "SOUL.md").write_text(
+                    f"<!-- dispatch:begin {版本} -->\n<!-- dispatch:end -->\n", encoding="utf-8", newline="\n",
+                )
                 退出码, 输出 = self.运行体检()
                 self.assertEqual(退出码, 1)
                 self.assertIn("✗ bot 技能：", 输出)
@@ -528,6 +560,38 @@ class V4体检测试(体检入口测试):
         self.assertIn("无标记 bot 的 SOUL.md 没有派活标记", 输出)
         self.assertIn("--写SOUL", 输出)
 
+    def test_SOUL残缺重复或顺序错误都报异常(self):
+        安装信息 = self.安装bot("标记异常")
+        文件 = 安装信息.parents[2] / "SOUL.md"
+        开头 = "<!-- dispatch:begin 4.0.0 -->\n"
+        结尾 = "<!-- dispatch:end -->\n"
+        for 内容 in (开头, 结尾, 开头 * 2 + 结尾, 结尾 + 开头):
+            with self.subTest(内容=内容):
+                文件.write_text(内容, encoding="utf-8", newline="\n")
+                退出码, 输出 = self.运行体检()
+                self.assertEqual(退出码, 1)
+                self.assertIn("✗ bot 技能：", 输出)
+                self.assertIn("标记异常 bot 的 SOUL.md 派活片段标记残缺、重复或顺序错误", 输出)
+                self.assertIn("--写SOUL", 输出)
+
+    def test_三个旧技能路径都报异常且排除相似名称(self):
+        self.安装bot("项目")
+        列表 = json.loads(自动化列表片段)
+        自动化们 = 列表["result"]["automations"]
+        自动化们.extend([
+            {"id": "示例1", "name": "旧复盘", "prompt": "读 ~/.agents/skills/dispatch-retro/SKILL.md"},
+            {"id": "示例2", "name": "旧反馈", "prompt": "", "precheck": {"command": r"读 C:\\示例\\.claude\\skills\\dispatch-feedback\\SKILL.md"}},
+        ])
+        for 序号, 后缀 in enumerate(("2", "x", ".", ".bak", "-extra")):
+            for 名 in ("dispatch", "dispatch-retro", "dispatch-feedback"):
+                自动化们.append({"id": f"相似{序号}-{名}", "name": "相似名称", "prompt": f"读 ~/.claude/skills/{名}{后缀}"})
+        退出码, 输出 = self.运行体检(json.dumps(列表))
+        self.assertEqual(退出码, 1)
+        self.assertIn("✗ 旧路径引用：", 输出)
+        for 名 in ("落点检查（每小时）", "旧复盘（示例1）", "旧反馈（示例2）"):
+            self.assertIn(名, 输出)
+        self.assertNotIn("相似名称", 输出)
+
     def test_自动化预检和提示词引用旧路径时报告名字和id(self):
         self.安装bot("项目")
         列表 = json.loads(自动化列表片段)
@@ -535,7 +599,7 @@ class V4体检测试(体检入口测试):
         退出码, 输出 = self.运行体检(json.dumps(列表))
         self.assertEqual(退出码, 1)
         self.assertIn("✗ 旧路径引用：", 输出)
-        self.assertIn("落点检查（每小时）（80a6abe5-60e3-4933-bb75-00fb4c106909）", 输出)
+        self.assertIn("落点检查（每小时）（00000000-0000-4000-8000-000000000001）", 输出)
         self.assertIn("复查（提示词示例）", 输出)
         self.assertIn("bot 目录", 输出)
         self.assertNotIn("读 ~/", 输出)
