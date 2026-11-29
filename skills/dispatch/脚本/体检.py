@@ -12,9 +12,10 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
-from 组合解析 import CommandFailure, Combination, config_root, load_config, load_current_combination, parse_magpie_claude_output, parse_magpie_claude_effort_output, parse_magpie_groups_output, run_cli, run_command, write_state
+from 组合解析 import CommandFailure, Combination, config_root, load_config, load_current_combination, parse_magpie_claude_output, parse_magpie_claude_effort_output, parse_magpie_claude_main_model, parse_magpie_groups_output, redact_account_lock, run_cli, run_command, write_state
 from 生效配置 import load_effective_config
 
 
@@ -23,16 +24,33 @@ CONFIG_ROOT = config_root(DISPATCH_ROOT)
 STATE_ROOT = CONFIG_ROOT / "状态"
 
 
-def compare_combination(expected_groups: dict[str, list[str]], actual_groups: dict[str, list[str]], expected_claude: dict[str, str], actual_claude: dict[str, str], expected_effort: dict[str, str] | None = None, actual_effort: dict[str, str] | None = None) -> list[dict[str, str]]:
+def describe_difference(expected: list[str], actual: list[str] | None, missing: str) -> str:
+    """“期望 …；实际 …”：账号锁只显示前四位。遮住后两边显示一样、实际却不同时，注明差在第几个成员的账号锁上。"""
+    expected_display = " → ".join(map(redact_account_lock, expected))
+    if actual is None:
+        return f"期望 {expected_display}；实际 {missing}"
+    actual_display = " → ".join(map(redact_account_lock, actual))
+    hidden = [str(number) for number, (want, got) in enumerate(zip(expected, actual), 1) if want != got and redact_account_lock(want) == redact_account_lock(got)]
+    where = f"第 {'、'.join(hidden)} 个成员的" if len(expected) > 1 else ""
+    note = f"（{where}账号锁不同，只显示前四位）" if hidden else ""
+    return f"期望 {expected_display}；实际 {actual_display}{note}"
+
+
+def compare_combination(expected_groups: dict[str, list[str]], actual_groups: dict[str, list[str]], expected_claude: dict[str, str], actual_claude: dict[str, str], expected_effort: dict[str, str] | None = None, actual_effort: dict[str, str] | None = None, expected_present: Iterable[str] = ()) -> list[dict[str, str]]:
     differences: list[dict[str, str]] = []
     for name, expected in expected_groups.items():
         actual = actual_groups.get(name)
         if actual != expected:
-            differences.append({"message": f"组 {name} 成员不一致：期望 {' → '.join(expected)}；实际 {' → '.join(actual) if actual is not None else '缺失'}"})
+            differences.append({"message": f"组 {name} 成员不一致：{describe_difference(expected, actual, '缺失')}"})
+    # expected_present：group set 点到、却没写 models= 的组，没有成员可比，只查它在 magpie 里存不存在。
+    # 声明了成员的组上面按成员比过了（不在 magpie 里会报“缺失”），这里不重复报。
+    for name in dict.fromkeys(expected_present):
+        if name not in expected_groups and name not in actual_groups:
+            differences.append({"message": f"组 {name} 不存在：组合文件里有 group set {name}，magpie 里没有这个组"})
     for alias, expected in expected_claude.items():
         actual = actual_claude.get(alias)
         if actual != expected:
-            differences.append({"message": f"档位 {alias} 不一致：期望 {expected}；实际 {actual or '未单独设置（跟随主模型）'}"})
+            differences.append({"message": f"档位 {alias} 不一致：{describe_difference([expected], [actual] if actual else None, '未单独设置（跟随主模型）')}"})
     for alias, expected in (expected_effort or {}).items():
         actual = (actual_effort or {}).get(alias)
         if actual != expected:
@@ -50,16 +68,27 @@ def check_magpie(timeout: float) -> tuple[bool, str]:
 def check_combination(timeout: float) -> tuple[bool, str]:
     combination: Combination = load_current_combination(DISPATCH_ROOT)
     deadline = time.monotonic() + timeout
-    groups = parse_magpie_groups_output(run_command(["magpie", "groups"], timeout))
+    group_output = run_command(["magpie", "groups"], timeout)
+    if re.search(r"^no routing groups yet(?: ·|$)", group_output, re.MULTILINE):
+        groups = {}
+    else:
+        groups = parse_magpie_groups_output(group_output)
+        if not groups:
+            raise ValueError("无法解析 magpie 的组输出，需确认 CLI 输出格式")
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("组合一致检查超时")
     output = run_command(["magpie", "claude"], remaining)
+    # 别名都没单独设置时只打印主模型一行（2026-11-24 实测），交给后续比对报告未设置的别名。
+    try:
+        _ = parse_magpie_claude_main_model(output)
+    except ValueError:
+        raise ValueError("无法解析 magpie 的档位输出，需确认 CLI 输出格式") from None
     aliases = parse_magpie_claude_output(output)
-    # 别名都没单独设置时 magpie claude 只打印主模型一行，这是合法状态（2026-11-24 实测），交给比对报“未单独设置”，不当解析失败。
-    if not groups or "Claude Code" not in output:
-        raise ValueError("无法解析 magpie 的组或档位输出，需确认 CLI 输出格式")
-    differences = compare_combination(combination["member_specs"], groups, combination["claude"], aliases, combination["claude_effort"], parse_magpie_claude_effort_output(output))
+    # group set 点到的组都交给比对：写了 models= 的在 member_specs 里，按成员比；没写的只查在不在。
+    # 按文件顺序去重，报出来的先后才稳定。
+    touched = dict.fromkeys(command["args"][0] for command in combination["commands"] if command["kind"] == "group set")
+    differences = compare_combination(combination["member_specs"], groups, combination["claude"], aliases, combination["claude_effort"], parse_magpie_claude_effort_output(output), expected_present=touched)
     return (False, "；".join(item["message"] for item in differences)) if differences else (True, "当前组合成员、顺序、档位和推理档一致")
 
 

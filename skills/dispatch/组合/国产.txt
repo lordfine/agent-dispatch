@@ -1,12 +1,13 @@
 # 国产组合：Opus 主脑 + GLM / MiniMax / DeepSeek 干活
 # 这是示例组合：先用 magpie providers 查到自己的来源 id，把 <Codex来源>、<国产来源>、<Claude来源> 换掉，复制到个人配置的 组合/ 下再改。
-# 每行一条 magpie 命令；# 开头是注释。用 切换组合.py 应用。
+# 每行一条 magpie 命令；# 开头的整行是注释，行尾的 # 不算注释。用 切换组合.py 应用。
 # 成员写法：供应商/模型[:推理档位][:fast]。写了档位就压过 agent 文件和调用方传的档位；
 # 档位一律限制在 medium 到 xhigh 之间。GLM 和 DeepSeek 只有 low/high/max，所以落到 GLM/DeepSeek 上一律钉 high。
 # impl、impl-strong 在 Codex 组合里写成 :medium+high+xhigh，由 --effort 在这三档里选。
 # impl-lite 在国产组合里和 impl 相同，只为了切组合后规格里写的组名还能用。
 magpie group add explore models=<国产来源>/MiniMax-M3.1-Flash:medium routing=order
 magpie group add extract models=<国产来源>/MiniMax-M3.1-Flash:medium routing=order
+# 调研、审查、诊断在这个组合里钉 high：GLM、DeepSeek 没有 medium 和 xhigh，放开的话 medium 会发成 high、xhigh 会发成 max。想由主脑定档，照 Codex 组合这三组的写法换成三档都接的模型。
 magpie group add research models=<国产来源>/glm-5.3-flash:high routing=order
 magpie group add review models=<国产来源>/glm-5.3-flash:high routing=order
 magpie group add diagnose models=<国产来源>/glm-5.3-flash:high routing=order
@@ -19,6 +20,7 @@ magpie group add impl-strong models=<国产来源>/glm-5.3:high routing=order le
 magpie claude fable group/glm-main[1m]
 magpie claude opus group/glm-main[1m]
 magpie claude sonnet group/glm-fast[1m]
+# 切到别的组合（如 Codex 示例）时这一行不会被撤掉：那个文件里没写 subagent，subagent 还指着 glm-fast，除非那个组合文件里也写了这一行。
 magpie claude subagent group/glm-fast[1m]
 # haiku 档位直接指向 MiniMax，不经组
 magpie claude haiku <国产来源>/MiniMax-M3.1-Flash
