@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tempfile
 import tomllib
@@ -47,9 +48,14 @@ class 安装测试(unittest.TestCase):
         self.addCleanup(self.环境.stop)
         for 键 in ("CODEX_HOME", "DISPATCH_CONFIG_DIR"):
             os.environ.pop(键, None)
-        self.命令 = patch.object(安装.shutil, "which", return_value=None)
+        self.命令 = patch.object(安装, "查找命令", return_value=None)
         self.命令.start()
         self.addCleanup(self.命令.stop)
+        提交命令 = patch.object(安装, "执行命令", return_value=subprocess.CompletedProcess(
+            ("git", "rev-parse", "HEAD"), 0, stdout="aabbccdd\n",
+        ))
+        提交命令.start()
+        self.addCleanup(提交命令.stop)
 
     def 跑(self, *参数, 用家目录=True):
         return self.运行("--bot", "测试 bot", *参数, 用家目录=用家目录)
@@ -97,6 +103,17 @@ class 安装测试(unittest.TestCase):
             self.assertIn(片段, 输出)
         self.assertEqual(快照(self.家), 前)
 
+    def test_旧Python仍可查看帮助和普通安装(self):
+        输出 = io.StringIO()
+        with patch.object(安装.sys, "version_info", (3, 10, 20)):
+            with contextlib.redirect_stdout(输出), self.assertRaises(SystemExit) as 帮助:
+                安装.main(["--help"])
+            self.assertEqual(帮助.exception.code, 0)
+            self.assertIn("--bot", 输出.getvalue())
+            码, 内容 = self.跑("--宿主", "claude-code", "--演练")
+            self.assertEqual(码, 0, 内容)
+            self.assertIn("安装 agents/explorer.md", 内容)
+
     def test_无Orca目录退出2并保持文件树(self):
         self.家 = Path(self.临时.name) / "无Orca"
         self.家.mkdir()
@@ -124,13 +141,11 @@ class 安装测试(unittest.TestCase):
             self.assertEqual((技能根 / 名 / "SKILL.md").read_bytes(), (根 / "skills" / 名 / "SKILL.md").read_bytes())
         self.assertIn("allow_implicit_invocation: false", (技能根 / "dispatch-retro/agents/openai.yaml").read_text(encoding="utf-8"))
         信息 = json.loads((技能根 / "dispatch/安装信息.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(信息), {"版本", "提交", "时间"})
+        self.assertEqual(set(信息), {"版本", "提交", "时间", "来源"})
         self.assertEqual(信息["版本"], "4.0.0")
-        try:
-            提交 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=根, stderr=subprocess.DEVNULL, text=True).strip()
-        except (OSError, subprocess.CalledProcessError):
-            提交 = None
-        self.assertEqual(信息["提交"], 提交)
+        self.assertEqual(信息["来源"], str(根))
+        self.assertTrue(Path(信息["来源"]).is_absolute())
+        self.assertEqual(信息["提交"], "aabbccdd")
         datetime.fromisoformat(信息["时间"])
         self.assertFalse((self.家 / ".claude/skills").exists())
         self.assertFalse((self.家 / ".agents/skills").exists())
@@ -276,8 +291,10 @@ class 安装测试(unittest.TestCase):
         for 目录, 原文 in zip((残缺, 双开始), 原文们):
             (目录 / "SOUL.md").write_bytes(原文)
         码, 输出 = self.运行("--bot", "半段", "--bot", "两段", "--bot", "测试 bot", "--宿主", "claude-code", "--写SOUL")
-        self.assertEqual(码, 0, 输出)
+        self.assertNotEqual(码, 0, 输出)
+        self.assertIn("安装失败汇总", 输出)
         self.assertEqual(输出.count("标记残缺"), 2)
+        self.assertEqual(输出.count("从这个 bot 的下一个新聊天起生效"), 1)
         for 目录, 原文 in zip((残缺, 双开始), 原文们):
             self.assertEqual((目录 / "SOUL.md").read_bytes(), 原文)
             self.assertTrue((目录 / "skills/dispatch/SKILL.md").is_file())
@@ -355,19 +372,20 @@ class 安装测试(unittest.TestCase):
                     self.assertIn("--codex 已改为 --宿主 both", 输出)
 
     def test_自动判断四种情况(self):
-        for 工具, 预期 in (({"codex"}, "codex"), ({"claude"}, "claude-code"), ({"claude", "codex"}, "claude-code"), (set(), None)):
-            with self.subTest(工具=工具), patch.object(安装.shutil, "which", side_effect=lambda 名: 名 if 名 in 工具 else None):
+        for 工具, 预期 in (({"codex"}, "codex"), ({"claude"}, "claude-code"), ({"claude", "codex"}, "both"), (set(), None)):
+            with self.subTest(工具=工具), patch.object(安装, "查找命令", side_effect=lambda 名: 名 if 名 in 工具 else None):
                 # 演练避免前一次安装目录影响后一次检测。
                 码, 输出 = self.跑("--演练")
                 self.assertEqual(码, 0 if 预期 else 2)
                 self.assertIn(f"宿主：{预期}" if 预期 else "--宿主", 输出)
-                if len(工具) == 2:
-                    self.assertIn("要同时给 Codex 装，加 --宿主 both", 输出)
+                if 预期 == "both":
+                    self.assertIn("安装 agents/explorer.md", 输出)
+                    self.assertIn("安装 Codex agents/explorer.toml", 输出)
 
     def test_缺Orca或magpie时只警告且角色照装(self):
         情况 = ((set(), "orca、magpie"), ({"orca"}, "magpie"), ({"magpie"}, "orca"), ({"orca", "magpie"}, None))
         for 序号, (工具, 缺少) in enumerate(情况):
-            with self.subTest(工具=工具), patch.object(安装.shutil, "which", side_effect=lambda 名: 名 if 名 in 工具 else None):
+            with self.subTest(工具=工具), patch.object(安装, "查找命令", side_effect=lambda 名: 名 if 名 in 工具 else None):
                 self.家 = Path(self.临时.name) / f"工具检测-{序号}"
                 self.建bot("测试bot", "测试 bot")
                 码, 输出 = self.跑("--宿主", "claude-code")
@@ -382,7 +400,7 @@ class 安装测试(unittest.TestCase):
         (self.家 / ".codex").mkdir()
         self.assertIn("宿主：codex", self.跑("--演练")[1])
         (self.家 / ".claude").mkdir()
-        self.assertIn("宿主：claude-code", self.跑("--演练")[1])
+        self.assertIn("宿主：both", self.跑("--演练")[1])
 
     def test_演练文件树完全不变(self):
         for 宿主 in ("codex", "claude-code", "both"):
@@ -559,7 +577,7 @@ class 安装测试(unittest.TestCase):
         )
         with (
             patch.object(安装, "仓库", 假),
-            patch.object(安装.subprocess, "check_output", side_effect=subprocess.CalledProcessError(128, "git")) as 查提交,
+            patch.object(安装, "执行命令", return_value=subprocess.CompletedProcess(("git",), 128)) as 查提交,
         ):
             self.assertEqual(self.跑("--宿主", "codex")[0], 0)
         查提交.assert_called_once()
@@ -570,6 +588,412 @@ class 安装测试(unittest.TestCase):
         数据 = tomllib.loads((self.家 / ".codex/agents/假角色.toml").read_text(encoding="utf-8"))
         self.assertEqual(数据["developer_instructions"], 只读前言 + "\n\n" + 正文)
         self.assertEqual(数据["description"], "说明: 值（含：冒号）")
+
+
+必需命令 = {"orca", "magpie", "git", "gh", "claude", "codex"}
+
+
+class 初始化测试(unittest.TestCase):
+    def setUp(self):
+        self.临时 = tempfile.TemporaryDirectory()
+        self.addCleanup(self.临时.cleanup)
+        self.家 = Path(self.临时.name)
+        环境 = patch.dict(os.environ, {}, clear=False)
+        环境.start()
+        self.addCleanup(环境.stop)
+        for 键 in ("CODEX_HOME", "DISPATCH_CONFIG_DIR"):
+            os.environ.pop(键, None)
+
+    def 运行(self, 系统, 命令们, *参数, 回答=(), 终端=False, 失败=(), 体检码=0):
+        已装 = set(命令们)
+        历史 = []
+        输出 = io.StringIO()
+
+        def 执行(命令, **选项):
+            命令 = tuple(命令)
+            历史.append(命令)
+            程序 = Path(命令[0]).stem
+            if 命令[1:] == ("--version",):
+                return subprocess.CompletedProcess(命令, int(程序 not in 已装))
+            if 命令[1:3] == ("rev-parse", "HEAD"):
+                return subprocess.CompletedProcess(命令, 0, stdout="aabbccdd\n")
+            if any(str(项).endswith("体检.py") for 项 in 命令):
+                print("✗ 模拟体检原始输出\n汇总：模拟体检")
+                self.assertEqual(选项["env"]["HOME"], str(self.家))
+                self.assertEqual(选项["env"]["USERPROFILE"], str(self.家))
+                return subprocess.CompletedProcess(命令, 体检码)
+            if 程序 == "winget":
+                工具 = {"GitHub.cli": "gh", "Git.Git": "git"}[命令[3]]
+            elif 程序 in ("powershell", "bash"):
+                工具 = "codex" if "chatgpt.com" in 命令[-1] else "brew" if "Homebrew/install" in 命令[-1] else "claude"
+            elif 程序 == "brew" and 命令[1] == "install":
+                工具 = 命令[-1].split("/")[-1]
+            elif 程序 == "scoop" and 命令[1] == "install":
+                工具 = 命令[-1].split("/")[-1]
+            elif 命令[1] in ("tap", "bucket"):
+                工具 = "magpie"
+                if 工具 not in 失败:
+                    return subprocess.CompletedProcess(命令, 0)
+            else:
+                self.fail(f"意外的命令：{命令}")
+            if 工具 in 失败:
+                print(f"{工具} 安装器的原始报错")
+                return subprocess.CompletedProcess(命令, 42)
+            已装.add(工具)
+            return subprocess.CompletedProcess(命令, 0)
+
+        def 输入(提示):
+            print(提示)
+            return next(回覆)
+
+        回覆 = iter(回答)
+        with (
+            patch.object(安装, "当前平台", return_value=系统),
+            patch.object(安装, "查找命令", side_effect=lambda 名, 环境=None: 名 if Path(名).stem in 已装 else None),
+            patch.object(安装, "执行命令", side_effect=执行, create=True),
+            patch.object(安装.sys.stdin, "isatty", return_value=终端),
+            patch("builtins.input", side_effect=输入),
+            patch.object(安装.subprocess, "run", side_effect=AssertionError("禁止执行真实命令")),
+            contextlib.redirect_stdout(输出),
+        ):
+            码 = 安装.main(["初始化", "--家目录", str(self.家), *参数])
+        return 码, 输出.getvalue(), 历史
+
+    def test_Windows只用PATH中的绝对程序路径(self):
+        目录 = self.家 / "命令目录"
+        目录.mkdir()
+        路径内 = 目录 / "winget.exe"
+        路径内.write_bytes(b"fake")
+        (self.家 / "winget.exe").write_bytes(b"cwd")
+        (self.家 / "scoop.cmd").write_bytes(b"cwd")
+        scoop路径 = 目录 / "scoop.cmd"
+        scoop路径.write_bytes(b"fake")
+        环境 = {**os.environ, "PATH": os.pathsep.join((".", str(目录))), "PATHEXT": ".EXE;.CMD"}
+        with (
+            patch.object(安装, "当前平台", return_value="Windows"),
+            contextlib.chdir(self.家),
+            patch.object(安装.shutil, "which", side_effect=lambda 名, **_: str(self.家 / (名 + ".exe"))),
+            patch.object(安装.subprocess, "run") as 启动,
+        ):
+            安装.执行命令(("winget", "--version"), env=环境)
+            self.assertEqual(启动.call_args.args[0], (str(路径内), "--version"))
+            安装.执行命令(("scoop", "--version"), env=环境)
+            self.assertEqual(启动.call_args.args[0], (str(scoop路径), "--version"))
+            scoop路径.unlink()
+            with self.assertRaises(FileNotFoundError):
+                安装.执行命令(("scoop", "--version"), env=环境)
+        self.assertEqual(启动.call_count, 2)
+
+    def test_初始化Windows有winget和Scoop时执行官方命令并复查(self):
+        码, 输出, 历史 = self.运行("Windows", {"winget", "scoop"}, "--yes")
+        self.assertEqual(码, 0, 输出)
+        self.assertIn(("winget", "--version"), 历史)
+        self.assertIn(("winget", "install", "--id", "Git.Git", "-e", "--source", "winget"), 历史)
+        self.assertIn(("winget", "install", "--id", "GitHub.cli", "-e", "--source", "winget"), 历史)
+        self.assertIn(("scoop", "bucket", "add", "magpie", "https://github.com/yetone/magpie-releases"), 历史)
+        self.assertIn(("scoop", "install", "magpie/magpie"), 历史)
+        self.assertIn(("powershell", "-ExecutionPolicy", "ByPass", "-c", "irm https://claude.ai/install.ps1 | iex"), 历史)
+        self.assertEqual(历史.count(("winget", "--version")), 1)
+        self.assertIn(("git", "--version"), 历史[历史.index(("winget", "install", "--id", "Git.Git", "-e", "--source", "winget")) + 1:])
+        self.assertIn("https://github.com/stablyai/orca/releases/latest", 输出)
+        self.assertIn("Settings → General → Orca CLI", 输出)
+
+    def test_初始化Windows无winget仍可选择原生Codex并给下载链接(self):
+        码, 输出, 历史 = self.运行("Windows", set(), 终端=True, 回答=("2", "y", "n"))
+        self.assertEqual(码, 0, 输出)
+        self.assertIn(("powershell", "-ExecutionPolicy", "ByPass", "-c", "irm https://chatgpt.com/codex/install.ps1 | iex"), 历史)
+        self.assertFalse(any(命令[0] in ("winget", "scoop") for 命令 in 历史))
+        self.assertIn("https://git-scm.com/downloads", 输出)
+        self.assertIn("https://github.com/cli/cli/releases/latest", 输出)
+        self.assertIn("https://github.com/yetone/magpie-releases/releases/latest", 输出)
+        self.assertEqual(输出.count("开始安装？[y/N]"), 1)
+
+    def test_初始化macOS有brew时使用指定的Orca套件及magpie仓库(self):
+        码, 输出, 历史 = self.运行("Darwin", {"brew", "codex"}, "--yes")
+        self.assertEqual(码, 0, 输出)
+        for 命令 in (
+            ("brew", "--version"), ("brew", "install", "--cask", "stablyai/orca/orca"),
+            ("brew", "tap", "yetone/magpie-releases", "https://github.com/yetone/magpie-releases"),
+            ("brew", "install", "magpie"), ("brew", "install", "git"), ("brew", "install", "gh"),
+        ):
+            self.assertIn(命令, 历史)
+        self.assertFalse(any("claude.ai/install.sh" in " ".join(命令) for 命令 in 历史))
+
+    def test_初始化macOS没有brew可以拒绝并继续原生安装(self):
+        码, 输出, 历史 = self.运行("Darwin", set(), 终端=True, 回答=("", "n", "y", "n"))
+        self.assertEqual(码, 0, 输出)
+        self.assertIn('/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"', 输出)
+        Claude命令 = ("/bin/bash", "-o", "pipefail", "-c", "curl -fsSL https://claude.ai/install.sh | bash")
+        self.assertIn(Claude命令, 历史)
+        计划 = 输出.split("将运行的官方安装命令：\n", 1)[1].splitlines()[0]
+        self.assertEqual(tuple(shlex.split(计划)), Claude命令)
+        self.assertFalse(any(命令[0] == "brew" for 命令 in 历史))
+        self.assertFalse(any("Homebrew/install" in " ".join(命令) for 命令 in 历史))
+        self.assertLess(输出.index("Homebrew/install"), 输出.index("安装 Homebrew？"))
+        self.assertLess(输出.index("claude.ai/install.sh"), 输出.index("开始安装？"))
+
+    def test_初始化macOS识别默认目录中未加入PATH的brew(self):
+        brew目录 = self.家 / "Homebrew" / "bin"
+        brew目录.mkdir(parents=True)
+        (brew目录 / "brew").write_bytes(b"fake")
+        (brew目录 / "brew").chmod(0o755)
+        输出 = io.StringIO()
+        with (
+            patch.object(安装, "当前平台", return_value="Darwin"),
+            patch.dict(os.environ, {"PATH": ""}),
+            patch.object(安装, "Homebrew目录", (brew目录,), create=True),
+            patch.object(安装.subprocess, "run", side_effect=AssertionError("演练不能执行命令")),
+            contextlib.redirect_stdout(输出),
+        ):
+            self.assertEqual(安装.main(["初始化", "--演练", "--家目录", str(self.家)]), 0)
+        self.assertNotIn("Homebrew/install", 输出.getvalue())
+        self.assertIn("brew install git", 输出.getvalue())
+
+    def test_初始化macOS没有brew按yes装brew再装Codex(self):
+        码, 输出, 历史 = self.运行("Darwin", set(), "--宿主", "codex", "--yes")
+        self.assertEqual(码, 0, 输出)
+        安装brew = 历史.index(("/bin/bash", "-c", '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'))
+        self.assertGreater(历史.index(("brew", "install", "--cask", "codex")), 安装brew)
+
+    def test_初始化Linux只列官方链接和可选项(self):
+        码, 输出, 历史 = self.运行("Linux", {"claude"}, "--yes")
+        self.assertEqual(码, 0, 输出)
+        self.assertTrue(all(命令[1:] == ("--version",) or any(str(项).endswith("体检.py") for 项 in 命令) for 命令 in 历史))
+        for 字样 in ("https://github.com/stablyai/orca/releases/latest", "https://github.com/yetone/magpie-releases/releases/latest", "WSL 开发机", "远程执行机", "MCP 服务", "mattpocock/skills"):
+            self.assertIn(字样, 输出)
+
+    def test_初始化工具齐全不问是否安装工具(self):
+        码, 输出, 历史 = self.运行("Windows", 必需命令, 终端=True, 回答=("y", "n"))
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(输出.count("开始安装？[y/N]"), 1)
+        self.assertNotIn("安装第三方工具", 输出)
+        self.assertNotIn("winget", 输出)
+        self.assertTrue(all(命令[1:] == ("--version",) or any(str(项).endswith("体检.py") for 项 in 命令) for 命令 in 历史))
+        self.assertEqual(len(list((self.家 / ".claude/agents").glob("*.md"))), 7)
+        self.assertEqual(len(list((self.家 / ".codex/agents").glob("*.toml"))), 7)
+        self.assertIn("先在 Orca 里建一个 bot，再跑 安装.py --bot <名字> --写SOUL", 输出)
+
+    def test_初始化只有手动安装项也确认且拒绝时不执行命令(self):
+        码, 输出, 历史 = self.运行("Linux", {"claude"}, 终端=True, 回答=("n",))
+        self.assertEqual(码, 0, 输出)
+        self.assertIn("开始安装？[y/N]", 输出)
+        self.assertNotIn("安装第三方工具", 输出)
+        self.assertIn("https://git-scm.com/downloads", 输出)
+        self.assertEqual(历史, [])
+        self.assertEqual(快照(self.家), {})
+
+    def test_初始化骨架失败仍报告工具失败并运行体检(self):
+        配置根 = self.家 / ".dispatch"
+        配置根.write_bytes(b"keep")
+        码, 输出, _ = self.运行("Darwin", {"brew", "claude"}, "--yes", 失败={"magpie"})
+        self.assertNotEqual(码, 0, 输出)
+        self.assertEqual(配置根.read_bytes(), b"keep")
+        self.assertIn("✗ 模拟体检原始输出", 输出)
+        汇总 = 输出.split("安装失败", 1)[1]
+        self.assertIn("配置骨架", 汇总)
+        self.assertIn("https://github.com/yetone/magpie-releases/releases/latest", 汇总)
+        self.assertIn("下一步", 汇总)
+
+    def test_初始化个别工具失败继续并带手动链接退出非零(self):
+        码, 输出, 历史 = self.运行("Darwin", {"brew", "claude"}, "--yes", 失败={"magpie"})
+        self.assertNotEqual(码, 0, 输出)
+        self.assertIn("magpie 安装器的原始报错", 输出)
+        self.assertNotIn(("brew", "install", "magpie"), 历史)
+        self.assertGreater(历史.index(("brew", "install", "gh")), 历史.index(("brew", "tap", "yetone/magpie-releases", "https://github.com/yetone/magpie-releases")))
+        汇总 = 输出.split("安装失败", 1)[-1]
+        self.assertIn("https://github.com/yetone/magpie-releases/releases/latest", 汇总)
+        self.assertIn("下一步", 汇总)
+
+    def test_初始化演练不执行命令也不写文件(self):
+        前 = 快照(self.家)
+        码, 输出, 历史 = self.运行("Windows", {"winget"}, "--演练", "--yes")
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(历史, [])
+        self.assertEqual(快照(self.家), 前)
+        self.assertIn("winget install --id Git.Git", 输出)
+        self.assertIn("检查配置.json", 输出)
+        self.assertIn("体检.py", 输出)
+        self.assertNotIn("开始安装？", 输出)
+
+    def test_初始化非终端没有yes时只列计划并退出非零(self):
+        前 = 快照(self.家)
+        码, 输出, 历史 = self.运行("Windows", {"winget"})
+        self.assertNotEqual(码, 0, 输出)
+        self.assertIn("winget install --id Git.Git", 输出)
+        self.assertIn("--yes", 输出)
+        self.assertEqual(快照(self.家), 前)
+        self.assertEqual(历史, [])
+
+    def test_初始化拒绝开始后也只列计划(self):
+        前 = 快照(self.家)
+        码, 输出, 历史 = self.运行("Windows", {"claude", "winget"}, 终端=True, 回答=("",))
+        self.assertEqual(码, 0, 输出)
+        self.assertIn("开始安装？", 输出)
+        self.assertEqual(快照(self.家), 前)
+        self.assertEqual(历史, [])
+
+    def 建bot(self, 目录名, 名字, agent="claude-code"):
+        目录 = self.家 / ".orca/bots" / 目录名
+        目录.mkdir(parents=True)
+        (目录 / "bot.json").write_text(
+            json.dumps({"name": 名字, "agent": agent}, ensure_ascii=False), encoding="utf-8", newline="\n",
+        )
+        return 目录
+
+    def test_初始化补齐配置骨架且保留已有文件(self):
+        配置根 = self.家 / ".dispatch"
+        配置根.mkdir()
+        已有 = {"config.toml": b"# keep\r\n", "本机条件.md": b"notes\n", "其他.txt": b"keep"}
+        for 名, 内容 in 已有.items():
+            (配置根 / 名).write_bytes(内容)
+        码, 输出, _ = self.运行("Linux", 必需命令, "--yes")
+        self.assertEqual(码, 0, 输出)
+        for 名, 内容 in 已有.items():
+            self.assertEqual((配置根 / 名).read_bytes(), 内容)
+        self.assertEqual((配置根 / "复盘记录.md").read_text(encoding="utf-8"), "# 复盘记录\n")
+        self.assertTrue((配置根 / "组合").is_dir())
+        检查 = (配置根 / "检查配置.json").read_bytes()
+        self.assertNotIn(b"\r", 检查)
+        self.assertEqual(json.loads(检查.decode("utf-8")), {
+            "检查超时秒": 30, "远程环境": [], "扩展检查": [],
+            "落点检查": {"兜底最少请求数": 10, "兜底占比阈值": 0.3},
+        })
+        self.assertFalse((配置根 / "组合/当前组合.txt").exists())
+        (配置根 / "本机条件.md").unlink()
+        (配置根 / "检查配置.json").write_bytes(b'{"test":true}\n')
+        self.assertEqual(self.运行("Linux", 必需命令, "--yes")[0], 0)
+        self.assertEqual((配置根 / "检查配置.json").read_bytes(), b'{"test":true}\n')
+        # 本机条件.md 是 dispatch-retro 判断是否首次引导的依据。
+        self.assertFalse((配置根 / "本机条件.md").exists())
+
+    def test_初始化全局片段只问一次并可拒绝(self):
+        规则 = self.家 / ".claude/CLAUDE.md"
+        规则.parent.mkdir()
+        规则.write_bytes(b"my rules\r\n")
+        码, 输出, _ = self.运行("Linux", 必需命令, 终端=True, 回答=("y", "n"))
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual(输出.count("写入全局规则片段（先备份）？"), 1)
+        self.assertEqual(规则.read_bytes(), b"my rules\r\n")
+        self.assertFalse((self.家 / ".codex/AGENTS.md").exists())
+        self.assertFalse((self.家 / ".dispatch/备份").exists())
+
+    def test_初始化全局片段备份优先且不重复追加(self):
+        目标们 = [self.家 / ".claude/CLAUDE.md", self.家 / ".codex/AGENTS.md"]
+        原文 = b"my rules\r\n"
+        for 目标 in 目标们:
+            目标.parent.mkdir()
+            目标.write_bytes(原文)
+        码, 输出, _ = self.运行("Linux", 必需命令, 终端=True, 回答=("y", "y"))
+        self.assertEqual(码, 0, 输出)
+        新内容 = []
+        for 目标 in 目标们:
+            相对路径 = 目标.relative_to(self.家)
+            self.assertLess(输出.index(f"备份 {目标}"), 输出.index(f"写入 {目标}"))
+            备份, = (self.家 / ".dispatch/备份").glob(f"*/{相对路径.as_posix()}")
+            self.assertEqual(备份.read_bytes(), 原文)
+            实际 = 目标.read_bytes()
+            self.assertTrue(实际.startswith(原文 + b"\n"))
+            self.assertIn("## 多模型派活".encode(), 实际)
+            self.assertNotIn(b"```markdown", 实际)
+            新内容.append(实际)
+        码, 输出, _ = self.运行("Linux", 必需命令, "--yes")
+        self.assertEqual(码, 0, 输出)
+        self.assertEqual([目标.read_bytes() for 目标 in 目标们], 新内容)
+        self.assertEqual(len(list((self.家 / ".dispatch/备份").iterdir())), 1)
+
+    def test_初始化列出多个bot并只安装选择项且原样显示体检(self):
+        第一个 = self.建bot("a", "第一个 bot")
+        第二个 = self.建bot("b", "第二个 bot", "codex")
+        第三个 = self.建bot("c", "第三个 bot")
+        (第三个 / "SOUL.md").write_bytes(b"keep\r\n")
+        码, 输出, 历史 = self.运行("Linux", 必需命令, 终端=True, 回答=("y", "n", "1，3"), 体检码=1)
+        self.assertEqual(码, 0, 输出)
+        for 名 in ("第一个 bot", "第二个 bot", "第三个 bot"):
+            self.assertIn(名, 输出)
+        for 目录 in (第一个, 第三个):
+            for 名 in ("dispatch", "dispatch-feedback", "dispatch-retro"):
+                self.assertTrue((目录 / "skills" / 名 / "SKILL.md").is_file())
+            self.assertIn(SOUL片段, (目录 / "SOUL.md").read_bytes())
+            信息 = json.loads((目录 / "skills/dispatch/安装信息.json").read_text(encoding="utf-8"))
+            self.assertEqual(信息["来源"], str(根))
+        self.assertEqual((第三个 / "SOUL.md").read_bytes(), b"keep\r\n\n" + SOUL片段 + b"\n")
+        self.assertEqual((self.家 / ".dispatch/备份").glob("*/bots/c/SOUL.md").__next__().read_bytes(), b"keep\r\n")
+        self.assertFalse((第二个 / "skills").exists())
+        self.assertFalse((第二个 / "SOUL.md").exists())
+        self.assertEqual(sum(命令[1:3] == ("rev-parse", "HEAD") for 命令 in 历史), 1)
+        self.assertIn("✗ 模拟体检原始输出\n汇总：模拟体检\n\n下一步", 输出)
+        self.assertIn("/dispatch-retro", 输出)
+
+    def test_初始化yes和回车都默认跳过bot但支持显式bot(self):
+        目录 = self.建bot("a", "已有 bot")
+        for 参数, 终端, 回答 in ((("--yes",), False, ()), ((), True, ("y", "n", ""))):
+            with self.subTest(参数=参数):
+                码, 输出, _ = self.运行("Linux", 必需命令, *参数, 终端=终端, 回答=回答)
+                self.assertEqual(码, 0, 输出)
+                self.assertIn("已有 bot", 输出)
+                self.assertFalse((目录 / "skills").exists())
+                self.assertFalse((目录 / "SOUL.md").exists())
+        码, 输出, _ = self.运行("Linux", 必需命令, "--bot", "已有 bot", "--yes")
+        self.assertEqual(码, 0, 输出)
+        self.assertTrue((目录 / "skills/dispatch/SKILL.md").is_file())
+        self.assertEqual((目录 / "SOUL.md").read_bytes(), SOUL片段 + b"\n")
+
+    def test_初始化SOUL解码或标记失败进汇总并继续其余bot(self):
+        解码 = self.建bot("a", "解码失败") / "SOUL.md"
+        残缺 = self.建bot("b", "标记残缺") / "SOUL.md"
+        正常 = self.建bot("c", "正常") / "SOUL.md"
+        解码.write_bytes(b"\xff")
+        残缺.write_bytes(b"<!-- dispatch:begin 3.0.0 -->\n")
+        码, 输出, _ = self.运行("Linux", 必需命令, "--yes", "--bot", "a", "--bot", "b", "--bot", "c")
+        self.assertNotEqual(码, 0, 输出)
+        汇总 = 输出.split("安装失败", 1)[1]
+        self.assertIn("bots/a/SOUL.md", 汇总)
+        self.assertIn("bots/b/SOUL.md", 汇总)
+        self.assertIn("标记残缺", 汇总)
+        self.assertEqual(输出.count("从这个 bot 的下一个新聊天起生效"), 1)
+        self.assertEqual(正常.read_bytes(), SOUL片段 + b"\n")
+        self.assertEqual(解码.read_bytes(), b"\xff")
+        self.assertEqual(残缺.read_bytes(), b"<!-- dispatch:begin 3.0.0 -->\n")
+
+    def test_初始化跳过全局和SOUL符号链接并汇总(self):
+        全局 = self.家 / ".claude/CLAUDE.md"
+        全局.parent.mkdir()
+        SOUL = self.建bot("a", "链接") / "SOUL.md"
+        链接目标 = self.家 / "自己的规则.md"
+        链接目标.write_bytes(b"keep")
+        全局.symlink_to(链接目标)
+        SOUL.symlink_to(self.家 / "断链目标.md")
+        码, 输出, _ = self.运行("Linux", 必需命令, "--yes", "--bot", "a")
+        self.assertNotEqual(码, 0, 输出)
+        汇总 = 输出.split("安装失败", 1)[1]
+        self.assertIn(str(全局), 汇总)
+        self.assertIn("bots/a/SOUL.md", 汇总)
+        self.assertEqual(汇总.count("符号链接"), 2)
+        self.assertNotIn("从这个 bot 的下一个新聊天起生效", 输出)
+        self.assertTrue(全局.is_symlink())
+        self.assertTrue(SOUL.is_symlink())
+        self.assertEqual(链接目标.read_bytes(), b"keep")
+        self.assertFalse(SOUL.exists())
+
+    def test_全局片段有稳定标记时按标记去重(self):
+        来源 = self.家 / "片段.md"
+        目标 = self.家 / "规则.md"
+        来源.write_bytes(b"```markdown\n<!-- dispatch:begin 4.1.0 -->\nnew\n<!-- dispatch:end -->\n```\n")
+        原文 = b"my rules\r\n\r\n<!-- dispatch:begin 4.0.0 -->\r\nold\r\n<!-- dispatch:end -->\r\n"
+        目标.write_bytes(原文)
+        装 = 安装.安装器(self.家, False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            装.写全局片段(来源, 目标, "规则.md")
+        self.assertEqual(目标.read_bytes(), 原文)
+        self.assertFalse((self.家 / ".dispatch/备份").exists())
+
+    def test_初始化旧Python直接退出(self):
+        with patch.object(安装.sys, "version_info", (3, 10, 20)):
+            码, 输出, 历史 = self.运行("Windows", {"winget"}, "--yes")
+        self.assertNotEqual(码, 0, 输出)
+        self.assertIn("Python 3.11", 输出)
+        self.assertEqual(历史, [])
+        self.assertEqual(快照(self.家), {})
 
 
 if __name__ == "__main__":

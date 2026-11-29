@@ -1,13 +1,13 @@
 ---
 name: dispatch
-description: 派活手册（项目主 bot 用，bot 底下跑 Claude Code 或 Codex 都适用）。Orca 里的主 bot（如 Opus 5.5，或 Codex 里的强模型）要把摸底、调研、审查、诊断、抽取、写文档、实现等工作派给便宜模型时使用：派给谁、走原生子代理还是 Orca worker、任务说明怎么写、怎么验收、报错怎么改派。说「派活」「派出去」「开 worker」「让 GLM/MiniMax/DeepSeek/Codex 去做」「切组合」时触发。
+description: 派活手册（项目主 bot 用，bot 底下跑 Claude Code 或 Codex 都适用）。Orca 里的主 bot（如 Opus 5.5，或 Codex 里的强模型）要把摸底、调研、审查、诊断、抽取、写文档、实现等工作派给便宜模型时使用：派给谁、走原生子代理还是 Orca worker、任务说明怎么写、怎么验收、报错怎么改派。说「派活」「派出去」「开 worker」「让 GLM/MiniMax/DeepSeek/Codex 去做」「切组合」「给项目初始化派活」时触发。
 ---
 
 # 派活手册
 
 ## 0. 先读个人配置
 
-个人配置在 `~/.dispatch/`（环境变量 `DISPATCH_CONFIG_DIR` 可改；还没有 `~/.dispatch/config.toml` 时读旧位置 `~/.claude/派活配置/`，老用户不用搬）。派活前先读里面的 `本机条件.md`：在用组合、并发、额度、机器、有没有远程执行机、模型禁忌。每次派活前在项目目录跑一次 `python <本技能目录>/脚本/生效配置.py`，看各角色走原生子代理还是 Orca、哪个宿主、什么模型和档位：个人配置 `config.toml` 和项目根的 `.dispatch.toml`（覆盖个人）哪个有都算，两个都没有时它列出的就是默认值。没有个人配置时，先用 `dispatch-retro` 走初始化引导，不凭空假设。
+个人配置在 `~/.dispatch/`（环境变量 `DISPATCH_CONFIG_DIR` 可改；还没有 `~/.dispatch/config.toml` 时读旧位置 `~/.claude/派活配置/`，老用户不用搬）。派活前先读里面的 `本机条件.md`：在用组合、并发、额度、机器、有没有远程执行机、模型禁忌。每次派活前在项目目录跑一次 `python <本技能目录>/脚本/生效配置.py`，看各角色走原生子代理还是 Orca、哪个宿主、什么模型和档位：个人配置 `config.toml` 和项目根的 `.dispatch.toml`（覆盖个人）哪个有都算，两个都没有时它列出的就是默认值。没有个人配置时，先请负责人跑 `python 安装.py 初始化`，再用 `dispatch-retro` 走初始化引导，不凭空假设。
 
 主 bot 的 agent 是 Codex 时，先读 `参考/宿主差异.md`：技能和角色装在哪、模型和档位怎么传、只读怎么核对，和 Claude Code 不一样。本手册里的路由组、别名和 magpie 档位，只对 Claude Code 加 magpie 适用。
 
@@ -125,5 +125,6 @@ Orca worker（要改代码、耗时长、要并行、要别的 agent；怎么起
 | 切组合、核对落点、档位组和别名、每分钟请求上限、magpie 智能路由 | `参考/组合与路由.md` |
 | 配合 mattpocock 技能（code-review、implement-spec、/implement 等） | `参考/配合其他技能.md` |
 | 主 bot 的 agent 是 Codex，或个人配置里写了 `config.toml` | `参考/宿主差异.md` |
+| 负责人要给一个项目初始化派活（建主 bot、装技能、项目配置） | `参考/项目初始化.md` |
 
 本地脚本在 `脚本/` 下，跑起来不花 token：每天第一次派活前跑 `python <本技能目录>/脚本/体检.py`（本技能目录是 bot 目录下的 `skills/dispatch`，Claude 和 Codex 共用）；落点检查、WSL 衔接、全量排队的用法见对应参考篇。预算见个人配置，按 `magpie usage` 核对。
