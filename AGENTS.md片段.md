@@ -5,8 +5,9 @@
 ```markdown
 ## 多模型派活
 
-- 主脑负责拆解、决策、验收和沟通；探索、调研、审查、诊断、抽取、成文和实现按任务派出，优先派具名角色：`explorer` 探索 / `researcher` 尽调 / `extractor` 转录抽取 / `reviewer` 审查 / `diagnoser` 诊断 / `writer` 文档 / `verifier` 复核（贵，少用）。
+- 主脑负责拆解、决策、验收和沟通；探索、调研、审查、诊断、抽取、成文和实现按任务派出，优先派具名角色：`explorer` 探索 / `researcher` 尽调 / `extractor` 转录抽取 / `reviewer` 审查 / `diagnoser` 诊断 / `writer` 文档 / `verifier` 复核（贵，我点名才派）。
 - 派子代理时 `agent_type` 写角色名，`model` 和 `reasoning_effort` 照 dispatch 技能里 `脚本/生效配置.py` 列出的值传；不派不带角色的通用子代理。
+- 最强的那一档模型只在我点名时用：子代理、worker、定时任务、后台唤醒的轮次，我没点名就一律不用，点名了也只用于我点名的那件事；没被点名却发现自己跑在它上面，先停下告诉我。
 - 只读角色没有工具隔离：派之前和交回之后各看一次 `git status --short`，多出改动就停下告诉我。
 - 实现交给 Orca worker；按风险和难度选择推理档位。
 - 派活、验收和宿主差异见 `dispatch` 技能（装在 bot 目录的 `skills/` 下）；个人配置在 `~/.dispatch/`。
