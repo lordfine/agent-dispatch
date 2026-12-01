@@ -5,8 +5,9 @@
 ```markdown
 ## 多模型派活
 
-- 主脑负责拆解、决策、验收和沟通；探索、调研、审查、诊断、抽取、成文和实现按任务派出，优先使用具名角色：`explorer` 探索 / `researcher` 尽调 / `extractor` 转录抽取 / `reviewer` 审查 / `diagnoser` 诊断 / `writer` 文档 / `verifier` 复核（贵，少用）。调用具名 agent 不传 `model`，除非 `dispatch` 手册里的生效配置给该角色指定了别名。
-- 不用内置 Explore、Plan 子代理（会跟着主会话的模型跑）。`general-purpose` 必须用时传 `model="sonnet"` 或 `"fable"`；Opus 主会话里不传 `"opus"`。
+- 主脑负责拆解、决策、验收和沟通；探索、调研、审查、诊断、抽取、成文和实现按任务派出，优先使用具名角色：`explorer` 探索 / `researcher` 尽调 / `extractor` 转录抽取 / `reviewer` 审查 / `diagnoser` 诊断 / `writer` 文档 / `verifier` 复核（贵，我点名才派）。调用具名 agent 不传 `model`，除非 `dispatch` 手册里的生效配置给该角色指定了别名。
+- 不用内置 Explore、Plan 子代理（会跟着主会话的模型跑）；子代理只用带明确模型的角色，`general-purpose` 确实要用时显式传非 Opus 的 `model`（`"sonnet"` 或 `"fable"`）。
+- Opus 5.5 只在我点名时用：子代理、worker、定时任务、后台唤醒的轮次，我没点名就一律不用，点名了也只用于我点名的那件事；没被点名却发现自己跑在它上面，先停下告诉我。
 - 实现交给 Orca worker；按风险和难度选择流程与推理档位。
 - 派活、验收和其他技能的角色映射见 `dispatch` skill（装在 bot 目录的 `skills/` 下）；本机条件、在用组合和预算见个人配置 `~/.dispatch/本机条件.md`。
 - 批次结束用 `dispatch-feedback` 写反馈，复盘和调整个人配置用 `dispatch-retro`。
