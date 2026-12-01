@@ -101,7 +101,7 @@ flowchart TD
 | reviewer 审查员 | 审查改动或方案，安全、正确性两轴分开派 | `group/review` | Sol · xhigh |
 | diagnoser 诊断员 | 排障只取证，给假设、验证命令、回滚方案 | `group/diagnose` | Sol · high |
 | writer 文档员 | 把定好的结论写成文档初稿 | `group/write` | Terra · high |
-| verifier 复核员 | 关键决策复核、上线前验收、结论冲突裁决，少用 | `group/verify` | Sol · xhigh |
+| verifier 复核员 | 关键决策复核、上线前验收、结论冲突裁决，负责人点名才派 | `group/verify` | Sol · xhigh |
 
 要改代码的活交给 Orca worker。表里的模型都只是示例，按你的额度改；推理档由主 bot 按难度在 medium、high、xhigh 里选。
 
