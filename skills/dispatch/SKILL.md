@@ -48,7 +48,7 @@ Orca worker（要改代码、耗时长、要并行、要别的 agent；怎么起
 
 ## 2. 硬规则
 
-- Claude Code 下调用具名 agent **不传 `model`**，让 frontmatter 生效；只有生效配置给该角色写了别名才传。Codex 下照生效配置传 `model` 和 `reasoning_effort`；档位没写的就不传，模型没写的先给这个角色配一个明确的再派，不让它跟着主会话的模型跑（`参考/宿主差异.md`）。
+- Claude Code 下调用具名 agent **不传 `model`**，让 frontmatter 生效；只有生效配置给该角色写了别名才传。Codex 下照生效配置传 `model` 和 `reasoning_effort`；档位没写的就不传，模型没写的走 `参考/宿主差异.md` 里的三条路（项目的 `.dispatch.toml`、派发时显式传、都不行就不派并报告），不让它跟着主会话的模型跑；Claude 的 bot 和 Codex 的 bot 都在用的机器，别在个人配置里给原生子代理的角色写宿主。
 - Codex 下只读角色没有工具隔离：派只读子代理前后各跑一次 `git status --short`，多出改动就停下报告用户。
 - Claude Code 下**不用内置 Explore / Plan**：它们的模型由 Claude Code 按环境决定，可能落到最强的那一档模型，也不受 agent 文件控制；具名 explorer 更便宜、更可控。
 - Claude Code 下子代理的模型按这个顺序定（Codex 相反，角色文件里写了的最后生效，见 `参考/宿主差异.md`）：调用时传的 `model` → agent 文件里写的 `model` → magpie 的 subagent 档位 → 主会话模型。subagent 档位没设时（看个人配置），不写 model 的子代理（`general-purpose`、不带角色的工作流子代理）会直接用主会话的模型（主会话用的是最强的那一档时，子代理就跟着落在最强的模型上），所以子代理默认用第 1 节的具名角色，例外见下一条。
