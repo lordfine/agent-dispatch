@@ -1,5 +1,7 @@
 # agent-dispatch 个人默认配置（Codex 版，安装器生成）。改完从下一次派活生效。
-# 模型名是示例：你的 Codex 里没有某个模型时改成有的，或删掉 model 那一行，让子代理跟随主会话。
+# 模型名是示例：你的 Codex 里没有某个模型时改成有的。别删 model 那一行：删了这个角色就没法照配置派，手册不让它跟着主会话的模型跑。
+# 这份配置把每个角色都写成了 Codex 宿主，适合只用 Codex 的机器。Claude 的 bot 和 Codex 的 bot 都在用的机器，
+# 把 explorer 到 verifier 这七个角色的 host 和 model 两行去掉，Codex 派子代理时照手册 参考/宿主差异.md 里的三条路显式传模型。
 # 并发上限不在这里，在同目录的 检查配置.json。
 version = 1
 

@@ -60,7 +60,7 @@ macOS、Linux 用 `python3`。它会：
 
 **从想法做到合并。** `/grill-with-docs` 把需求拷问清楚，`/to-spec` 出规格，`/to-tickets` 拆票。主会话给每张票定风险档和推理档，照规格模板写说明，派 Orca worker 并行做；worker 交付带改动统计和测试证据，停在"改完未提交"。大档票交付前排队跑一次全量，集成前再跑一次；合并和 push 前先问你。
 
-**使用 Codex agent 的同事。** 装好后在项目主 bot 的聊天里说"派 reviewer 审一下这次改动"。主会话先跑 `生效配置.py` 看 reviewer 该用什么模型和档位，按配置派子代理；因为 Codex 没法从工具上限制只读，派之前和交回之后各看一次 `git status --short`，多出改动就停下告诉你。
+**使用 Codex agent 的同事。** 装好后在项目主 bot 的聊天里说"派 reviewer 审一下这次改动"。主会话先跑 `生效配置.py` 看 reviewer 该用什么模型和档位，按配置派子代理（配置里没写模型的，照手册 `参考/宿主差异.md` 的三条路补上，不让子代理跟着主会话的模型跑）；因为 Codex 没法从工具上限制只读，派之前和交回之后各看一次 `git status --short`，多出改动就停下告诉你。
 
 **复盘一次。** 一批活做完，项目会话说"写反馈"，记下返工了几轮、哪条规则不好用、哪个模型落点不对。过几天你运行 `dispatch-retro`，它读这些反馈和用量，告诉你比如"探索组九成落到了兜底模型，原因是每分钟名额满了，建议把前台并行的子代理从 3 个降到 2 个"，你点头才改。
 
@@ -101,7 +101,7 @@ flowchart TD
 | reviewer 审查员 | 审查改动或方案，安全、正确性两轴分开派 | `group/review` | Sol · xhigh |
 | diagnoser 诊断员 | 排障只取证，给假设、验证命令、回滚方案 | `group/diagnose` | Sol · high |
 | writer 文档员 | 把定好的结论写成文档初稿 | `group/write` | Terra · high |
-| verifier 复核员 | 关键决策复核、上线前验收、结论冲突裁决，少用 | `group/verify` | Sol · xhigh |
+| verifier 复核员 | 关键决策复核、上线前验收、结论冲突裁决，负责人点名才派 | `group/verify` | Sol · xhigh |
 
 要改代码的活交给 Orca worker。表里的模型都只是示例，按你的额度改；推理档由主 bot 按难度在 medium、high、xhigh 里选。
 

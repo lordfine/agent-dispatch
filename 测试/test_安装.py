@@ -142,7 +142,7 @@ class 安装测试(unittest.TestCase):
         self.assertIn("allow_implicit_invocation: false", (技能根 / "dispatch-retro/agents/openai.yaml").read_text(encoding="utf-8"))
         信息 = json.loads((技能根 / "dispatch/安装信息.json").read_text(encoding="utf-8"))
         self.assertEqual(set(信息), {"版本", "提交", "时间", "来源"})
-        self.assertEqual(信息["版本"], "4.1.3")
+        self.assertEqual(信息["版本"], "4.1.4")
         self.assertEqual(信息["来源"], str(根))
         self.assertTrue(Path(信息["来源"]).is_absolute())
         self.assertEqual(信息["提交"], "aabbccdd")
@@ -275,7 +275,7 @@ class 安装测试(unittest.TestCase):
         SOUL.write_bytes(前缀 + 旧段 + 后缀)
         码, 输出 = self.跑("--宿主", "claude-code")
         self.assertEqual(码, 0, 输出)
-        for 行 in ("--- ", "+++ ", "@@ ", "-old rule", "+<!-- dispatch:begin 4.1.3 -->"):
+        for 行 in ("--- ", "+++ ", "@@ ", "-old rule", "+<!-- dispatch:begin 4.1.4 -->"):
             self.assertIn(行, 输出)
         self.assertEqual(SOUL.read_bytes(), 前缀 + 旧段 + 后缀)
         码, 输出 = self.跑("--宿主", "claude-code", "--写SOUL")
