@@ -37,8 +37,8 @@ orca orchestration worker-start --item <事项号> --spec-file <任务说明.md>
 
 ## 返工和续派
 
-- 原会话还短（例如第一次返工）：`orca orchestration send --to dispatch:<id> --item <事项号> --subject ... --body ...` 发回原 worker。
-- 原会话已经很长：新开一个 worker，`--retry-of <原 dispatch>` 并挂同一个事项，说明里带上下文卡、上一轮的交付摘要和 diff。同一个会话来回续接返工，上下文越滚越长，每次请求都要重读，这是 worker 消耗的大头（2026-11-29 复盘实测）。
+- 同一事项，原 worker 手上的基线、决定和证据仍适用：用 `orca orchestration send --to dispatch:<id> --item <事项号> --subject ... --body ...` 发回原 worker，只说这次要补什么。
+- 换了基线或范围，旧结论已经不适用，或每轮都要重新分辨哪些记录有效：新开 worker，用 `--retry-of <原 dispatch>` 挂回同一事项，带上当前基线、已有定位、已定取舍、上轮摘要和 diff。会话时长、总 token 或缓存读取量本身都不是换人的理由。
 - 返工链靠 Orca 的派活关系（`--retry-of`、对同一 dispatch 的 follow-up）串，标题里不用编号。要汇总一个事项的执行者、返工链、实际模型和 token，跑 `python <本技能目录>/脚本/事项取证.py <事项号>`。
 
 ## 要用户拍板
