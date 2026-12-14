@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -142,13 +143,29 @@ class 安装测试(unittest.TestCase):
         self.assertIn("allow_implicit_invocation: false", (技能根 / "dispatch-retro/agents/openai.yaml").read_text(encoding="utf-8"))
         信息 = json.loads((技能根 / "dispatch/安装信息.json").read_text(encoding="utf-8"))
         self.assertEqual(set(信息), {"版本", "提交", "时间", "来源"})
-        self.assertEqual(信息["版本"], "4.1.4")
+        self.assertEqual(信息["版本"], "4.2.0")
         self.assertEqual(信息["来源"], str(根))
         self.assertTrue(Path(信息["来源"]).is_absolute())
         self.assertEqual(信息["提交"], "aabbccdd")
         datetime.fromisoformat(信息["时间"])
         self.assertFalse((self.家 / ".claude/skills").exists())
         self.assertFalse((self.家 / ".agents/skills").exists())
+
+    def test_独立检查随技能安装但默认关闭且保留项目分工(self):
+        私有约定 = "仅本项目采用自己的实施分工。\n"
+        职责 = self.bot / "SOUL.md"
+        职责.write_text(私有约定, encoding="utf-8")
+        码, 输出 = self.跑("--宿主", "both", "--写SOUL")
+        self.assertEqual(码, 0, 输出)
+        self.assertTrue(职责.read_text(encoding="utf-8").startswith(私有约定))
+        技能 = self.bot / "skills" / "dispatch"
+        for 文件 in ("自主收尾.md", "独立检查.md"):
+            self.assertTrue((技能 / "参考" / 文件).is_file(), 文件)
+        运行 = subprocess.run([sys.executable, "-B", "-X", "utf8", str(技能 / "脚本" / "独立检查.py")],
+                            cwd=self.家, env={**os.environ, "ORCA_CLI_COMMAND": str(self.家 / "不可调用")},
+                            capture_output=True, text=True, encoding="utf-8", timeout=10)
+        self.assertEqual(运行.returncode, 1, 运行.stderr)
+        self.assertEqual(json.loads(运行.stdout), {"模式": "关闭", "放行数": 0})
 
     def test_已有bot技能整目录备份后替换(self):
         目录 = self.建bot("demo", "示例队长")
@@ -275,7 +292,7 @@ class 安装测试(unittest.TestCase):
         SOUL.write_bytes(前缀 + 旧段 + 后缀)
         码, 输出 = self.跑("--宿主", "claude-code")
         self.assertEqual(码, 0, 输出)
-        for 行 in ("--- ", "+++ ", "@@ ", "-old rule", "+<!-- dispatch:begin 4.1.4 -->"):
+        for 行 in ("--- ", "+++ ", "@@ ", "-old rule", "+<!-- dispatch:begin 4.2.0 -->"):
             self.assertIn(行, 输出)
         self.assertEqual(SOUL.read_bytes(), 前缀 + 旧段 + 后缀)
         码, 输出 = self.跑("--宿主", "claude-code", "--写SOUL")

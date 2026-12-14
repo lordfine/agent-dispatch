@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: 复核员（用当前组合里最强的模型，贵）。不主动使用：只在负责人点名时派；架构/选型等关键决策复核、高风险改动上线前最终验收、两个执行者结论冲突需要裁决，也是先问负责人，同意了再派。
+description: 负责人明确指定复核员时使用。独立核实关键决策、上线前验收或有分歧的结论，逐项给出证据和缺口。只读。
 model: group/verify
 disallowedTools: Edit, Write, NotebookEdit, mcp__kb-backend__upload_document, mcp__kb-backend__update_document, mcp__kb-backend__create_project, mcp__magpie-image__*, mcp__ssh-mcp-server__*
 ---

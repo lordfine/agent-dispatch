@@ -9,7 +9,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, TypeGuard
 
 
 事项状态 = {
@@ -31,6 +31,13 @@ PR地址 = re.compile(
 PR编号 = re.compile(r"\bPR\s*#(\d+)\b", re.IGNORECASE)
 提交号 = re.compile(r"[0-9a-f]{7,64}", re.IGNORECASE)
 任务号 = re.compile(r"task_[0-9a-z]+", re.IGNORECASE)
+事项事件号 = re.compile(r"e(?:0|[1-9][0-9]{0,19})")
+回查标记 = re.compile(r"^(回查约定|回查结果|回查异常|回查处置)(?=$|[ \t{])")
+回查结果值 = {"成功", "失败", "运行中", "未知"}
+异常原因 = {"交回未接手", "意外停止"}
+处置动作 = {"已接手", "暂停", "撤销", "改期", "交还", "已提醒", "补查", "接续", "已核实"}
+派工引用 = re.compile(r"ctx_[a-f0-9]{12}")
+事件页数上限 = 100
 
 
 @dataclass
@@ -110,6 +117,209 @@ def PR链接(值):
     return 链接
 
 
+def 是事件号(值: object) -> TypeGuard[str]:
+    return isinstance(值, str) and 事项事件号.fullmatch(值) is not None
+
+
+def 事项身份(事项):
+    return 事项.get("number"), 字符串(事项.get("uid")), 字符串(对象(事项.get("owner")).get("botId"))
+
+
+def 评论标记(行):
+    正文 = 对象(行.get("data")).get("text")
+    首行 = 正文.partition("\n")[0].removesuffix("\r") if isinstance(正文, str) else ""
+    return 回查标记.match(首行), 首行
+
+
+def 标记对象(字段对):
+    载荷 = dict(字段对)
+    if len(载荷) != len(字段对):
+        raise ValueError("重复字段")
+    return 载荷
+
+
+def 解析回查标记(首行, 类型):
+    前缀 = 类型 + " "
+    if not 首行.startswith(前缀) or len(首行) > 2048:
+        return {}
+    try:
+        载荷 = 对象(json.loads(首行[len(前缀):], object_pairs_hook=标记对象))
+    except (ValueError, RecursionError):
+        return {}
+    if not all(isinstance(值, str) and 0 < len(值) <= 128 and 值 == 值.strip() and 值.isprintable()
+               for 值 in 载荷.values()):
+        return {}
+    if 类型 == "回查异常":
+        return 载荷 if set(载荷) == {"原因"} and 载荷["原因"] in 异常原因 else {}
+    if 类型 == "回查处置":
+        来源, 动作 = 载荷.get("来源", ""), 载荷.get("动作")
+        if not (是事件号(来源) or 派工引用.fullmatch(来源)) or 动作 not in 处置动作:
+            return {}
+        if 动作 == "已核实":
+            return 载荷 if (set(载荷) == {"来源", "动作", "结果", "依据"} and 是事件号(载荷["依据"])
+                          and 载荷["结果"] in 回查结果值) else {}
+        return 载荷 if set(载荷) == {"来源", "动作"} else {}
+    if 类型 == "回查结果":
+        return 载荷 if (set(载荷) == {"版本", "原号", "约定", "结果"} and 是事件号(载荷["约定"])
+                      and 载荷["结果"] in 回查结果值) else {}
+    if not {"版本", "原号", "步骤"} <= 载荷.keys() <= {"版本", "原号", "步骤", "计划", "到期"}:
+        return {}
+    if "到期" in 载荷:
+        try:
+            日期 = datetime.fromisoformat(载荷["到期"])
+            if 日期.tzinfo is None:
+                return {}
+            载荷["到期"] = 日期.astimezone(timezone.utc).isoformat()
+        except (ValueError, OverflowError):
+            return {}
+    return 载荷
+
+
+def 事件时间(值):
+    时刻 = 时间(值) if type(值) is int else None
+    return 时刻.isoformat() if 时刻 else None
+
+
+def 整理回查证据(事项, 事件, 分页, 归属已核对):
+    bot号 = 事项身份(事项)[2] if 归属已核对 else None
+    约定表, 等待表, 计划计数 = {}, defaultdict(list), defaultdict(int)
+    等待结束, 待核实, 异常, 处置 = [], [], [], []
+    for 行 in 事件:
+        事件号 = 行.get("id") if 是事件号(行.get("id")) else None
+        位置 = {"事件号": 事件号, "时间": 事件时间(行.get("at"))}
+        数据 = 对象(行.get("data"))
+        if 行.get("kind") == "wait_ended":
+            if 对象(行.get("actor")).get("kind") != "orca" or not 事件号:
+                待核实.append({**位置, "类型": "等待结束", "约定事件号": None, "缺证原因": "平台事件未核实"})
+                continue
+            结束 = 对象(数据.get("ending"))
+            种类 = 字符串(结束.get("kind"))
+            等待结束.append({
+                **位置, "来源": "平台",
+                "结束类型": 种类 if 种类 in {"deadline", "event", "expired", "cancelled"} else "未知",
+                "原期限": 事件时间(结束.get("at")) if 种类 == "deadline" else None,
+                "发生时间": 事件时间(结束.get("at")) if 种类 == "event" else None,
+            })
+            计划 = 字符串(数据.get("id"))
+            if 计划 and 事件号:
+                等待表[计划].append(事件号)
+        if 行.get("kind") != "commented":
+            continue
+        匹配, 首行 = 评论标记(行)
+        if not 匹配:
+            continue
+        类型 = 匹配[1]
+        载荷 = 解析回查标记(首行, 类型)
+        作者 = 对象(行.get("actor"))
+        作者bot = 字符串(作者.get("botId"))
+        会话 = 字符串(作者.get("chatId"))
+        约定号 = 载荷.get("约定")
+        关联 = 约定表.get(约定号)
+        if not 事件号 or not 载荷:
+            缺因 = "标记或事件号无效"
+        elif not bot号 or 作者.get("kind") == "bot" and not 作者bot:
+            缺因 = "评论归属未知"
+        elif 作者.get("kind") != "bot" or 作者bot != bot号:
+            缺因 = "非事项所属 bot 的评论"
+        elif 类型 == "回查异常":
+            异常.append({**位置, "原因": 载荷["原因"]})
+            continue
+        elif 类型 == "回查处置":
+            处置.append({**位置, **载荷})  # 仅枚举与经校验的事件号、派工号
+            continue
+        elif 类型 == "回查约定":
+            约定表[事件号] = (载荷, 会话, {**位置, "到期": 载荷.get("到期"), "结果事件": [], "缺证原因": []})
+            if "计划" in 载荷:
+                计划计数[载荷["计划"]] += 1
+            continue
+        elif not 关联:
+            缺因 = "约定事件未见或待核实"
+        elif any(载荷[键] != 关联[0][键] for 键 in ("版本", "原号")):
+            缺因 = "版本或业务原号与约定不符"
+        else:
+            原会话 = 关联[1]
+            关系 = "会话未知"
+            if 会话 and 原会话:
+                关系 = "同会话" if 会话 == 原会话 else "同 bot 跨会话"
+            关联[2]["结果事件"].append({**位置, "会话关系": 关系, "结果": 载荷["结果"]})
+            continue
+        待核实.append({**位置, "类型": 类型, "约定事件号": 约定号, "缺证原因": 缺因})
+
+    待核实约定 = {行["约定事件号"] for 行 in 待核实}
+    活动等待 = {
+        行["ref"].removeprefix("automation:") for 行 in 行列表(事项.get("links"))
+        if 行.get("kind") == "automation" and 行.get("active") is True and 字符串(行.get("ref"))
+    }
+    等待明细 = {行["事件号"]: 行 for 行 in 等待结束}
+    约定列表 = []
+    for 约定号, (载荷, _, 摘要) in 约定表.items():
+        缺证 = 摘要["缺证原因"]
+        摘要["等待事件号"] = None
+        摘要["起算时间"] = 摘要["到期"]
+        计划 = 载荷.get("计划")
+        摘要["原生等待有效"] = 计划 in 活动等待
+        if 计划:
+            等待 = 等待表.get(计划, [])
+            if 计划计数[计划] > 1 or len(等待) > 1:
+                缺证.append("等待结束无法唯一对应")
+                待核实约定.add(约定号)
+                摘要["起算时间"] = None
+            elif 等待:
+                摘要["等待事件号"] = 等待[0]
+                明细 = 等待明细[等待[0]]
+                # event 按实际发生时刻，deadline 按原期限；撤销、到期未命中不算触发。
+                摘要["起算时间"] = 明细["发生时间"] or 明细["原期限"]
+                if 明细["结束类型"] not in {"expired", "cancelled"} and (
+                    not 摘要["起算时间"] or 明细["原期限"] and 摘要["到期"] and 明细["原期限"] != 摘要["到期"]
+                ):
+                    缺证.append("触发时刻缺失或期限不一致")
+                    待核实约定.add(约定号)
+                    摘要["起算时间"] = None
+            else:
+                缺证.append("未见对应等待结束")
+        if 分页["状态"] != "完整":
+            缺证.append("事件覆盖未核实")
+        if 约定号 in 待核实约定 and not 缺证:
+            缺证.append("有待核实的结果标记")
+        结果序列 = [行["结果"] for 行 in 摘要["结果事件"]]
+        终态 = {值 for 值 in 结果序列 if 值 in {"成功", "失败"}}
+        if len(终态) > 1:
+            缺证.append("业务终态冲突")
+        if not 结果序列:
+            缺证.append("未见可核实回填")
+        if 分页["状态"] != "完整" or len(终态) > 1 or 约定号 in 待核实约定:
+            摘要["状态"] = "待核实"
+        elif not 结果序列 or 结果序列[-1] == "未知":
+            摘要["状态"] = "未知"
+        else:
+            摘要["状态"] = "有回填"
+        约定列表.append(摘要)
+    已补查 = {行["来源"] for 行 in 处置 if 行["动作"] == "补查"}
+    已回填 = {行["事件号"] for 行 in 约定列表 if 行["状态"] == "有回填"}
+    证据号 = {
+        行["id"] for 行 in 事件 if 是事件号(行.get("id")) and 行.get("kind") == "commented"
+        and bot号 and 对象(行.get("actor")).get("botId") == bot号
+        and 对象(行.get("actor")).get("kind") == "bot" and not 评论标记(行)[0]
+    }
+    登记表 = {}
+    for 行 in 处置:
+        来源 = 行["来源"]
+        if 行["动作"] == "补查":
+            登记表[来源] = 行["事件号"]
+        elif 行["动作"] == "已核实":
+            登记号 = 登记表.get(来源)
+            行["依据可定位"] = bool(登记号 and 行["依据"] in 证据号 and
+                                  int(登记号[1:]) < int(行["依据"][1:]) < int(行["事件号"][1:]))
+            if 行["依据可定位"] and 行["结果"] != "未知":
+                已回填.add(来源)
+    return {
+        "约定": 约定列表, "等待结束": 等待结束, "待核实": 待核实, "异常": 异常, "处置": 处置,
+        "补查待核": sorted(已补查 - 已回填),
+        "预检": {"状态": "未知", "缺证原因": "按 bot 定时计划的运行回执另核，不从事项推断"},
+        "人工复核": "回原事项按事件号核对等待和评论",
+    }
+
+
 def 关联自动化(列表, 事项, 链接, 直接链接):
     编号, 标识 = 事项.get("number"), 事项.get("uid")
     bot号 = 对象(事项.get("owner")).get("botId")
@@ -176,6 +386,90 @@ class 取证:
         except 取证错误 as exc:
             self.缺项[名称] = 取不到(exc)
             return {}
+
+    def 事项事件(self, 编号, 首批, 归属已核对):
+        事项 = 对象(首批.get("item"))
+        身份 = 事项身份(事项)
+        末事件号 = 事项.get("lastEventId")
+        页面 = 首批
+        事件, 已见, 已查游标 = [], {}, set()
+        冲突, 缺证 = {}, {}
+        页数, 重复数, 最大事件序号 = 0, 0, -1
+        while True:
+            页数 += 1
+            原事件 = 页面.get("events")
+            if not isinstance(原事件, list):
+                缺证["缺事件页"] = None
+                break
+            批次 = 行列表(原事件)
+            if len(批次) != len(原事件):
+                缺证["事件格式无效"] = None
+            游标 = 页面.get("nextCursor")
+            有事件号 = 游标 is not None or "lastEventId" in 事项 or 页数 > 1
+            新增 = 0
+            for 行 in 批次:
+                事件号 = 行.get("id")
+                if not 是事件号(事件号):
+                    if 有事件号 or "id" in 行:
+                        缺证["事件号无效"] = None
+                    事件.append(行)
+                    continue
+                if 事件号 in 已见:
+                    重复数 += 1
+                    if 已见[事件号] != 行:
+                        冲突[事件号] = None
+                    continue
+                序号 = int(事件号[1:])
+                if 序号 <= 最大事件序号:
+                    缺证["事件顺序异常"] = None
+                最大事件序号 = max(最大事件序号, 序号)
+                已见[事件号] = 行
+                事件.append(行)
+                新增 += 1
+            if 冲突:
+                缺证["同一事件号的内容冲突"] = None
+                break
+            if 是事件号(游标) and 游标 in 已查游标:
+                缺证["重复游标"] = None
+                break
+            if 页数 > 1 and not 新增:
+                缺证["续页无新事件"] = None
+                break
+            if 游标 is None:
+                if "lastEventId" in 事项 and (事件[-1].get("id") if 事件 else None) != 末事件号:
+                    缺证["末事件号未覆盖"] = None
+                break
+            if not 是事件号(游标) or not 批次 or 批次[-1].get("id") != 游标:
+                缺证["分页游标无效"] = None
+                break
+            if not 归属已核对 or 身份[0] != 编号 or not all(身份[1:]):
+                缺证["无法核对分页归属"] = None
+                break
+            if 页数 >= 事件页数上限:
+                缺证["达到分页上限"] = None
+                break
+            已查游标.add(游标)
+            try:
+                页面 = self.orca("bot", "item", "show", str(编号), "--after", 游标)
+            except 取证错误:
+                缺证["续页读取失败"] = None
+                break
+            续页事项 = 对象(页面.get("item"))
+            if 事项身份(续页事项) != 身份:
+                缺证["续页事项或 bot 不一致"] = None
+                break
+            if 续页事项.get("lastEventId") != 末事件号:
+                缺证["分页期间末事件号变化"] = None
+                break
+        状态 = "不完整" if 缺证 else "完整"
+        if not 缺证 and "lastEventId" not in 事项:
+            状态 = "未知"
+            缺证["缺事项末事件号"] = None
+        事件 = [行 for 行 in 事件 if not 是事件号(行.get("id")) or 行["id"] not in 冲突]
+        return 事件, {
+            "状态": 状态, "页数": 页数, "事件数": len(事件), "重复数": 重复数,
+            "冲突事件号": list(冲突), "缺证原因": list(缺证),
+        }
 
     def git(self, 路径, *参数, 允许分离=False):
         回执 = self.运行(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(路径), *参数])
@@ -448,7 +742,7 @@ class 取证:
             "会话用量": 日志["用量"] if 日志 else {"说明": f"未统计（{缺因}）"},
         }
 
-    def 汇总(self, 事项, 事件):
+    def 汇总(self, 事项, 事件, 首批评论):
         owner = 对象(事项.get("owner"))
         工作参数 = ["--bot", owner["name"]] if 字符串(owner.get("name")) else []
         工作 = self.查询("bot 工作列表", "bot", "work", "list", *工作参数)
@@ -465,7 +759,7 @@ class 取证:
         执行者 = {编号: self.worker证据(编号, 记录, 已知工作区) for 编号, 记录 in 记录表.items()}
         返工链, 未成链 = 返工(执行者)
         链接 = 行列表(事项.get("links"))
-        文本来源 = [事项.get("description"), 事项.get("doneMeans")]
+        文本来源 = [事项.get("description"), 事项.get("doneMeans"), *首批评论]
         链接来源 = []
         自动化链接 = set()
         for 行 in 链接:
@@ -478,8 +772,6 @@ class 取证:
             链接来源.extend((工作PR, 对象(工作PR).get("url")))
         for 行 in 事件:
             数据 = 对象(行.get("data"))
-            if 行.get("kind") == "commented":
-                文本来源.append(数据.get("text"))
             if 行.get("kind") == "linked":
                 for 引用 in 引用列表(数据.get("links")):
                     链接来源.append(引用)
@@ -693,6 +985,20 @@ def 文本报告(报告):
         f"完成条件：{事项['完成条件']}", f"PR：{PR文案}",
         f"等待说明：{唤醒['等待说明'] or '当前没有等待条件'}", f"自动化：{自动化}",
     ]
+    分页 = 报告["事件分页"]
+    缺页 = "、".join(分页["缺证原因"])
+    行列表.append(f"事件分页：{分页['状态']}，{分页['页数']} 页、{分页['事件数']} 条" + (f"（{缺页}）" if 缺页 else ""))
+    回查 = 报告["回查证据"]
+    约定 = 回查["约定"]
+    有回填 = sum(行["状态"] == "有回填" for 行 in 约定)
+    未知 = sum(行["状态"] == "未知" for 行 in 约定)
+    未知结果 = sum(结果["结果"] == "未知" for 行 in 约定 for 结果 in 行["结果事件"])
+    待查约定 = sum(行["状态"] == "待核实" for 行 in 约定)
+    行列表.append(
+        f"回查：约定 {len(约定)} 条，有回填 {有回填}，未知 {未知}，待核实 {待查约定}，"
+        f"结果标为未知 {未知结果} 次，待核实标记 {len(回查['待核实'])} 条；"
+        f"平台等待结束 {len(回查['等待结束'])} 条，预检 {回查['预检']['状态']}。{回查['人工复核']}"
+    )
     for 编号, 链 in enumerate(报告["返工链"], 1):
         行列表.append(f"返工链 {编号}")
         行列表.extend(worker文本(行) for 行 in 链)
@@ -700,7 +1006,10 @@ def 文本报告(报告):
         行列表.append("未成链的 worker")
         行列表.extend(worker文本(行) for 行 in 报告["未成链"])
     if not 报告["返工链"] and not 报告["未成链"]:
-        行列表.append("事项没有可查到的 worker")
+        if 分页["状态"] == "完整":
+            行列表.append("事项没有可查到的 worker")
+        else:
+            行列表.append("已读记录未见 worker，接手情况待核实")
     行列表.extend(f"主会话 token {行.get('Orca会话号', '')}：{用量文本(行)}" for 行 in 报告["主会话用量"])
     if 报告["证据缺项"]:
         行列表.append("证据缺项：" + "；".join(f"{键} {值}" for 键, 值 in 报告["证据缺项"].items()))
@@ -736,10 +1045,23 @@ def main(argv=None, *, execute=执行命令, speed_script=None):
             报告, 退出码 = {"事项": 取不到("Orca 未返回事项对象")}, 2
         elif 参数.bot and 所属bot and 参数.bot != 所属bot:
             报告, 退出码 = {"错误": f"事项不存在（{参数.bot} 没有事项 #{参数.事项号}）"}, 2
+        elif "number" in 事项 and 事项["number"] != 参数.事项号:
+            报告, 退出码 = {"事项": 取不到("Orca 返回的事项编号不符")}, 2
         else:
-            if 参数.bot and not 所属bot:
+            归属已核对 = not 参数.bot or bool(所属bot)
+            if not 归属已核对:
                 查询器.缺项["所属 bot"] = 取不到(f"Orca 未返回所属 bot，无法核对 {参数.bot}")
-            报告 = 查询器.汇总(事项, 行列表(回执.get("events")))
+            事件, 分页 = 查询器.事项事件(参数.事项号, 回执, 归属已核对)
+            # 旧报告从首批普通评论提取 PR 引用。新评论只投影回查证据。
+            冲突事件号 = set(分页["冲突事件号"])
+            首批评论 = [
+                对象(行.get("data")).get("text") for 行 in 行列表(回执.get("events"))
+                if 行.get("kind") == "commented" and not 评论标记(行)[0]
+                and (not 是事件号(行.get("id")) or 行["id"] not in 冲突事件号)
+            ]
+            报告 = 查询器.汇总(事项, 事件, 首批评论)
+            报告["事件分页"] = 分页
+            报告["回查证据"] = 整理回查证据(事项, 事件, 分页, 归属已核对)
             退出码 = 0
     if 参数.json:
         print(json.dumps(报告, ensure_ascii=False, indent=2))

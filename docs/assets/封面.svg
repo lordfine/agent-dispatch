@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="agent-dispatch：贵模型只做判断，便宜模型去干活">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="agent-dispatch：按任务分工，按结果验收">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0f172a"/>
@@ -11,7 +11,7 @@
   <rect width="1200" height="360" rx="18" fill="url(#bg)"/>
   <g font-family="'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif">
     <text x="64" y="104" fill="#f8fafc" font-size="54" font-weight="700">agent-dispatch</text>
-    <text x="64" y="152" fill="#cbd5e1" font-size="26">贵模型只做判断，便宜模型去干活</text>
+    <text x="64" y="152" fill="#cbd5e1" font-size="26">按任务分工，按结果验收</text>
     <text x="64" y="194" fill="#94a3b8" font-size="18">Claude Code 和 Codex 都能当主会话 · Orca · magpie · 远程执行机</text>
     <text x="64" y="300" fill="#64748b" font-size="16">日常派活 · 初始化引导 · 反馈与复盘</text>
 

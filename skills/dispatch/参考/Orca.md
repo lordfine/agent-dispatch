@@ -2,7 +2,7 @@
 
 远程执行机上的写法另见 `远程执行机.md`。
 
-怎么起 worker、怎么等、怎么读输出、怎么释放，以 Orca 自带的规则（bot 的 AGENTS.md / CLAUDE.md 里 Orca 写的那部分）和 `orca skills get orchestration` 为准，这里不重复；这篇只记派活策略和官方指南没写到的坑。当前核对到 Orca 1.4.282（2026-11-29）；标了版本号的条目是在那个版本上实测的，升级后先看官方指南有没有改。
+启动、等待、读输出和释放按 Orca 当前规则及 `orca skills get orchestration` 操作。下文版本号标识历史取证范围，平台升级后以当前命令帮助和实际回执核对。
 
 ## 启动
 
@@ -14,7 +14,7 @@ orca orchestration worker-start --item <事项号> --spec-file <任务说明.md>
 - 由 `worker-start` 建 worker 的工作区，不要先自己 `worktree create`；改同一批文件的 worker 各用独立工作区。要基于功能分支开工，加 `--base-branch <分支>`；bot 的家是文件夹工作区，`new-child` 要带 `--repo id:<repoId>`（`orca repo list` 查）。
 - 不默认加 `--keep-open`：worker 交回后由 Orca 自己收尾；用户要盯着看或插话时才加。
 - 同一个路由组一分钟内最多起 3 个 worker，多的往后排。
-- `--agent codex` 只在需要 Codex 自己的工具链或做对比时使用：`--model` 写裸模型名，从在用组合 impl 组成员里取，去掉 `codex/` 前缀和 `:档位` 后缀（Orca 1.4.250 实测）。速度档不归派活命令管，派之前先看下面“Codex 的速度档”。Codex worker 不读 `~/.claude`，附加规则要抄进说明。Codex 原生 worker 遇到上游卡顿、请求被取消后不会自己重试，会一直挂着（1.4.251 实测）；超过 10 分钟没动静，用 `orca orchestration worker-read` 看一眼，确实卡住就 `worker-stop` 后重派。
+- `--agent codex` 只在需要 Codex 自己的工具链或做对比时使用：`--model` 写裸模型名，从在用组合 impl 组成员里取，去掉 `codex/` 前缀和 `:档位` 后缀（Orca 1.4.250 实测）。速度档不归派活命令管，派之前先看下面“Codex 的速度档”。Codex worker 不读 `~/.claude`，附加规则要抄进说明。旧版本曾在请求取消后卡住。长时间静默时用 `orca orchestration worker-read` 核实进度，再按 [自主收尾](自主收尾.md) 查受理状态和已有接手人。结果未知时保留原号，不重复派发。
 - 非 Git 文件夹可以登记：`orca repo add --path <绝对路径> --kind folder --json`。
 - 远程执行机上的工作区，`worktree list`、`worktree rm` 也要带 `--environment <远程服务器名>`，不带只看到本机的，会误以为已经删掉或不存在。复用已有工作区（`--worktree <精确选择器>`）时不能再带 `--name`。
 
@@ -41,16 +41,16 @@ orca orchestration worker-start --item <事项号> --spec-file <任务说明.md>
 - 换了基线或范围，旧结论已经不适用，或每轮都要重新分辨哪些记录有效：新开 worker，用 `--retry-of <原 dispatch>` 挂回同一事项，带上当前基线、已有定位、已定取舍、上轮摘要和 diff。会话时长、总 token 或缓存读取量本身都不是换人的理由。
 - 返工链靠 Orca 的派活关系（`--retry-of`、对同一 dispatch 的 follow-up）串，标题里不用编号。要汇总一个事项的执行者、返工链、实际模型和 token，跑 `python <本技能目录>/脚本/事项取证.py <事项号>`。
 
-## 要用户拍板
+## 补充背景与请求决定
 
-放到对应事项的“需要你”上（`orca bot item set <n> --status needs-you --ask ... --option ... --recommended ...`），一次问完、每个给推荐；不用 gate，也不在 bot 之间来回传。
+按[手册第 5 节](../SKILL.md#5-任务和交付)判断缺什么。补充背景直接在当前会话问。确需负责人决定或授权时，遵循项目和宿主约定，默认用对应事项的“需要你”（`orca bot item set <n> --status needs-you --ask ... --option ... --recommended ...`），集中说明实际影响和建议。已在约定渠道回答的只记结论及适用范围，不重复提问。进度和自主换路记普通评论。
 
 ## Orca 现在缺的，怎么绕
 
 | 缺口 | 影响 | 绕法 |
 |---|---|---|
 | 远端派活不能同时挂事项（`--item` 和 `--on` 不能一起用，1.4.282） | 远端 worker 不在事项上，状态和唤醒对不上 | 先启动，再 `orca bot item link <n> dispatch:<id>` 挂上 |
-| 没有“名额空出来”“外部测试跑完”这类事件 | 主 bot 只能设提醒来回查 | 把等待放进 worker 的活里，跑完再回报；本机长任务可以在脚本末尾调 `orca automations run <id>` 触发一条自动化；实在要主 bot 等，设一次性提醒 |
+| 预期的外部事件未列在 `trigger-options` 里 | 不能指望平台自动识别业务完成 | 优先复用 worker 回报；外部工作用一次性提醒查原号。`automations run` 会绕过预检，不用它验证[独立检查](独立检查.md) |
 | 没有按项目暂停 | 项目暂停以后，自动化照样唤醒主 bot | 暂停时把这个项目的自动化逐个停掉并记在事项上，恢复时再打开 |
 | worker 信息里看不到实际速度档 | 速度档出错发现不了 | 用 `脚本/Codex速度档.py --dispatch <id>` 核对 |
 

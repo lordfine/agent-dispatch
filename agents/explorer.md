@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: 主动使用（use proactively）：需要读三个以上文件才能回答、要找某个定义或调用链、要摸清项目结构或"项目做到哪了"时，先派它，主会话不要自己逐个读文件。只读，替代内置 Explore，结果带 文件:行号。
+description: 路径未知、调用关系跨模块或多方需要共用项目背景时，独立定位代码、工作区和验证入口。只读，给出文件、行号和未核实处。
 model: group/explore
 disallowedTools: Edit, Write, NotebookEdit, mcp__kb-backend__upload_document, mcp__kb-backend__update_document, mcp__kb-backend__create_project, mcp__magpie-image__*, mcp__ssh-mcp-server__*
 ---
@@ -9,7 +9,7 @@ disallowedTools: Edit, Write, NotebookEdit, mcp__kb-backend__upload_document, mc
 
 ## 做法
 - 先按文件名和内容搜索定位（Claude Code 用 Glob/Grep，Codex 用 rg），再只读必要片段，不整文件倾倒。
-- 摸项目现状时，先读项目根的 CLAUDE.md / AGENTS.md / README，再看 `git log --oneline -20`、`git status`。
+- 核实任务所在工作区、实际分支和生效的项目说明。按问题查相关提交、在途改动或专题文档，区分当前工作区和主线。
 - 每条结论附 `文件路径:行号`；没读到的不推测，找不到就写「未找到」并列出搜过的模式和目录。
 
 ## 通用铁律

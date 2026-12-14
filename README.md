@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/封面.svg" alt="agent-dispatch：贵模型只做判断，便宜模型去干活" width="100%">
+<img src="docs/assets/封面.svg" alt="agent-dispatch：按任务分工，按结果验收" width="100%">
 
 # agent-dispatch
 
-给 AI 编程 agent 的多模型派活框架：贵模型只做判断，便宜模型去干活。每个项目由 Orca 主 bot 当主会话，Claude Code 和 Codex 是 bot 底下的 agent，个人配置跟着你的用法复盘迭代。
+给 AI 编程 agent 的多模型派活框架：按任务分工，按结果验收。每个项目由 Orca 主 bot 当主会话，Claude Code 和 Codex 是 bot 底下的 agent，个人配置跟着你的用法复盘迭代。
 
 [![Release](https://img.shields.io/github/v/release/lordfine/agent-dispatch)](https://github.com/lordfine/agent-dispatch/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 这是什么
 
-AI 编程 agent 默认把所有活都交给主会话那个强模型：读十几个文件、搜一圈网页、写一份文档，全按强模型的价格和速度走。这套框架把分工拆开：主会话只做拆解、决策、验收和跟你沟通，摸底、调研、审查、诊断、抽取、写文档、实现都派给更合适、更便宜的模型。
+主会话负责理解目标、拆解、决策和验收。短查询可以直接处理。跨模块摸底、独立审查和可并行任务交给合适的角色，代码实现默认使用 Orca worker，项目可另约分工。各类会话按后台启用状态选择模型，子代理和 worker 明确选模，避免意外继承。
 
 它跑在 [Orca](https://github.com/stablyai/orca) 里：每个项目一个 Orca 主 bot 当主会话，Claude Code 或 Codex 是 bot 底下的 agent，[magpie](https://github.com/yetone/magpie) 负责把请求路由到各家模型。框架本身是一组技能、角色定义和几个小脚本，跑起来不额外花 token；你自己的额度、并发和模型选择放在个人配置里，用一段时间复盘一次，跟着你的用法调。
 
@@ -51,9 +51,10 @@ macOS、Linux 用 `python3`。它会：
 
 ## 日常怎么用
 
-- 在项目主 bot 的聊天里说要做什么。它按派活手册拆开、派出去、验收，进度和要你拍板的事都在 Orca 事项上。
-- 要改代码的活交给 Orca worker，默认停在“改完未提交”，主 bot 核对后提交；推送、合并、发版、对外发送都先问你。
-- 一批活做完，让主 bot 用 `dispatch-feedback` 写反馈；隔一段时间输入 `/dispatch-retro` 复盘，它读反馈、用量和派活历史给推荐，你点头才改。
+- 在项目主 bot 的聊天里说明想拿到什么结果。主会话先核实关键前提，优先交付能独立使用和回退的部分。缺少会影响选择的业务信息时向你了解，在已有授权内自己决定继续、换路或暂停投入。进度和结论记在 Orca 事项上。
+- 代码实现默认交给 Orca worker，停在改完未提交。主会话按项目约定验收。推送、合并主分支、发版和对外发送需要明确授权。
+- 限时交付、跨会话交接和意外停工见[自主收尾](skills/dispatch/参考/自主收尾.md)。可选的[独立检查](skills/dispatch/参考/独立检查.md)默认关闭，安装不会创建自动化。
+- 批次结束或交付暂停时，主 bot 用 `dispatch-feedback` 留下证据。输入 `/dispatch-retro` 可按完整目标比较交付时间、未交付原因、用量和返工。配置调整由你确认。
 - 每天第一次派活前，主 bot 会跑一遍体检（`~/.orca/bots/<bot 目录>/skills/dispatch/脚本/体检.py`），查工具、技能版本、模型落点和额度。
 
 **两周没碰的项目，想知道现状。** 你说"这个项目我两周没碰了，看看做到哪了"。主会话派 explorer 去读，回来是一份带路径和行号的结论清单，主会话只负责判断哪些是重点。

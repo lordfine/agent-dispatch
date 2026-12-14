@@ -8,7 +8,9 @@ import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
+from functools import cached_property
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,23 +20,28 @@ from test_Codex速度档 import create_state_db, orca_settings
 
 # 体检导入时就会定位配置目录，测试收集阶段也使用临时目录。
 with tempfile.TemporaryDirectory() as 导入配置目录, patch.dict("os.environ", {"DISPATCH_CONFIG_DIR": 导入配置目录}):
-    from 体检 import check_extension, check_mcp, compare_combination, main, parse_orca_status
+    from 体检 import ExtensionRule, check_extension, check_mcp, compare_combination, main, parse_orca_status
 
 
 class 体检入口测试(unittest.TestCase):
-    家目录: Path
+    @cached_property
+    def 家目录(self) -> Path:
+        目录 = self.enterContext(tempfile.TemporaryDirectory())
+        self.addCleanup(delattr, self, "家目录")
+        return Path(目录)
+
+    @property
+    def orca_database(self) -> Path:
+        return self.家目录 / "profile-state.db"
 
     def setUp(self):
-        临时目录 = tempfile.TemporaryDirectory()
-        self.addCleanup(临时目录.cleanup)
-        self.家目录 = Path(临时目录.name)
-        self.orca_database = self.家目录 / "profile-state.db"
+        临时目录 = str(self.家目录)
         环境 = patch.dict("os.environ", {
-            "HOME": 临时目录.name,
-            "USERPROFILE": 临时目录.name,
+            "HOME": 临时目录,
+            "USERPROFILE": 临时目录,
             "DISPATCH_ORCA_STATE_DB": "",
             "CODEX_HOME": str(self.家目录 / ".codex"),
-            "DISPATCH_CONFIG_DIR": 临时目录.name,
+            "DISPATCH_CONFIG_DIR": 临时目录,
             "ORCA_CLI_COMMAND": "",
             "ORCA_DEV_REPO_ROOT": "",
         })
@@ -304,7 +311,7 @@ class 在跑worker测试(unittest.TestCase):
 
 class 额度规则测试(体检入口测试):
     def test_多账户取最大周用量不泄露账户(self):
-        规则 = {"名称": "Codex 周额度", "命令": ["magpie", "accounts", "codex"], "正则": r"\b7d\s+(\d+(?:\.\d+)?)%", "比较": ">=", "阈值": 70}
+        规则: ExtensionRule = {"名称": "Codex 周额度", "命令": ["magpie", "accounts", "codex"], "正则": r"\b7d\s+(\d+(?:\.\d+)?)%", "比较": ">=", "阈值": 70}
         with patch("体检.run_command", return_value="甲@example.com 7d 19%\n乙@example.com 7d 70%"):
             正常, 消息 = check_extension(规则, 30)
         self.assertFalse(正常)
@@ -312,7 +319,7 @@ class 额度规则测试(体检入口测试):
         self.assertNotIn("example.com", 消息)
 
     def test_没有匹配到额度必须报错(self):
-        规则 = {"名称": "额度", "命令": ["magpie", "accounts", "codex"], "正则": r"7d (\d+)%", "比较": ">=", "阈值": 70}
+        规则: ExtensionRule = {"名称": "额度", "命令": ["magpie", "accounts", "codex"], "正则": r"7d (\d+)%", "比较": ">=", "阈值": 70}
         with patch("体检.run_command", return_value="尚未加载额度"):
             with self.assertRaises(ValueError):
                 check_extension(规则, 30)
@@ -328,7 +335,7 @@ class 额度规则测试(体检入口测试):
 
     def test_错误的Orca应用字段应作为解析错误(self):
         with self.assertRaises(ValueError):
-            parse_orca_status('{"ok": true, "result": {"runtime": {}, "app": null}}')
+            _ = parse_orca_status('{"ok": true, "result": {"runtime": {}, "app": null}}')
 
     def test_一项超时仍执行其他项且隔离外部项目配置(self):
         项目 = self.家目录 / "外部项目"
@@ -647,7 +654,7 @@ class 主bot模型测试(体检入口测试):
         _ = (bot / "bot.json").write_text(json.dumps({"name": 名字, "agent": 宿主}), encoding="utf-8")
         return bot
 
-    def 写日志(self, 路径: Path, 行: list[dict], *, 修改时间: float | None = None) -> None:
+    def 写日志(self, 路径: Path, 行: Iterable[Mapping[str, object]], *, 修改时间: float | None = None) -> None:
         路径.parent.mkdir(parents=True, exist_ok=True)
         _ = 路径.write_text("".join(json.dumps(记录) + "\n" for 记录 in 行), encoding="utf-8", newline="\n")
         时刻 = self.现在.timestamp() if 修改时间 is None else 修改时间
@@ -657,11 +664,11 @@ class 主bot模型测试(体检入口测试):
         前缀 = re.sub(r"[^A-Za-z0-9]", "-", str(self.家目录 / ".orca" / "bots"))
         return self.家目录 / ".claude" / "projects" / f"{前缀}-{编码后的目录名}"
 
-    def Claude请求(self, bot: Path, 模型: str, 号: str, 时分: str, *, sidechain: bool = False) -> dict:
+    def Claude请求(self, bot: Path, 模型: str, 号: str, 时分: str, *, sidechain: bool = False) -> dict[str, object]:
         return {"type": "assistant", "cwd": str(bot), "timestamp": f"2026-11-29T{时分}:00Z", "isSidechain": sidechain,
                 "message": {"id": 号, "model": 模型}}
 
-    def Codex日志(self, bot: Path, 文件名: str, 模型: str, *, 来源: str | dict = "vscode", worker: bool = False) -> None:
+    def Codex日志(self, bot: Path, 文件名: str, 模型: str, *, 来源: str | dict[str, object] = "vscode", worker: bool = False) -> None:
         元数据 = {"type": "session_meta", "payload": {"cwd": str(bot), "source": 来源, "thread_source": "user"}}
         轮次 = {"type": "turn_context", "timestamp": "2026-11-29T11:00:00Z", "payload": {"model": 模型, "turn_id": "示例轮次"}}
         用户消息 = {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
@@ -670,7 +677,7 @@ class 主bot模型测试(体检入口测试):
         日志 = self.家目录 / ".codex" / "sessions" / "2026" / "11" / "29" / f"rollout-{文件名}.jsonl"
         self.写日志(日志, [元数据, 轮次, 用户消息, 轮次])
 
-    def 检查(self, 配置: dict) -> tuple[bool, str]:
+    def 检查(self, 配置: dict[str, object]) -> tuple[bool, str]:
         from 体检 import check_main_bot_models
         return check_main_bot_models(配置, now=self.现在)
 
@@ -743,6 +750,29 @@ class 主bot模型测试(体检入口测试):
         self.assertFalse(正常)
         self.assertIn("期望 provider/model-a 或 provider/model-b，发现其他模型", 说明)
         self.assertIn("provider/model-c 1 次", 说明)
+
+    def test_主会话仅报告时换模型不报错且仍列出实际型号(self):
+        bot = self.建bot("codex", "可选模型", "codex")
+        self.Codex日志(bot, "会话甲", "provider/model-a")
+        self.Codex日志(bot, "会话乙", "provider/model-b")
+        配置: dict[str, object] = {"主bot模型": {"可选模型": "仅报告", "*": "provider/model-a"}}
+        正常, 说明 = self.检查(配置)
+        self.assertTrue(正常, 说明)
+        self.assertIn("可选模型", 说明)
+        self.assertIn("provider/model-a", 说明)
+        self.assertIn("provider/model-b", 说明)
+
+    def test_仅报告保留实际型号且不掩盖其他项目的异常或缺证(self):
+        自选 = self.建bot("free", "自选", "codex")
+        限定 = self.建bot("fixed", "限定", "codex")
+        _ = self.建bot("idle", "暂无记录", "codex")
+        self.Codex日志(自选, "自选", "provider/model-c")
+        self.Codex日志(限定, "限定", "provider/model-b")
+        正常, 说明 = self.检查({"主bot模型": {"*": "仅报告", "限定": ["provider/model-a"]}})
+        self.assertFalse(正常)
+        self.assertIn("限定：期望 provider/model-a", 说明)
+        self.assertIn("暂无记录：没查到", 说明)
+        self.assertIn("自选（仅报告） provider/model-c", 说明)
 
     def test_主bot模型拒绝空数组及非字符串或空白元素(self):
         for 模型配置 in ([], ["provider/model-a", 123], [""], ["  "], "", "  "):

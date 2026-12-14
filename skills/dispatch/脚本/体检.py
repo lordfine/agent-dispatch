@@ -12,12 +12,12 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from pathlib import Path
-from typing import TextIO, cast
+from typing import NotRequired, TextIO, TypeGuard, TypedDict, cast
 
 from 组合解析 import CommandFailure, Combination, config_root, load_config, load_current_combination, parse_magpie_claude_output, parse_magpie_claude_effort_output, parse_magpie_claude_main_model, parse_magpie_groups_output, redact_account_lock, run_cli, run_command, write_state
 from 生效配置 import load_effective_config
@@ -97,13 +97,21 @@ def check_combination(timeout: float) -> tuple[bool, str]:
     return (False, "；".join(item["message"] for item in differences)) if differences else (True, "当前组合成员、顺序、档位和推理档一致")
 
 
-def parse_orca_status(output: str) -> dict:
+class OrcaStatus(TypedDict):
+    app: dict[str, object]
+    runtime: dict[str, object]
+
+
+def is_orca_status(value: object) -> TypeGuard[OrcaStatus]:
+    fields = log_object(value)
+    return isinstance(fields.get("runtime"), dict) and isinstance(fields.get("app"), dict)
+
+
+def parse_orca_status(output: str) -> OrcaStatus:
     try:
-        data = json.loads(output)
-        result = data["result"]
-        if data.get("ok") is not True or not isinstance(result, dict):
-            raise ValueError
-        if not isinstance(result.get("runtime"), dict) or not isinstance(result.get("app"), dict):
+        data = log_object(cast(object, json.loads(output)))
+        result = data.get("result")
+        if data.get("ok") is not True or not is_orca_status(result):
             raise ValueError
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("无法解析 Orca 状态 JSON") from exc
@@ -150,7 +158,7 @@ FINISHED_STATES = {"succeeded", "failed", "stopped", "cancelled", "canceled", "r
 ACTIVE_STATES = {"ready", "running", "dispatched", "starting", "working"}
 
 
-def count_workers(rows: list[dict]) -> dict[str, int]:
+def count_workers(rows: Iterable[Mapping[str, object]]) -> dict[str, int]:
     """按任务状态计在跑：远程 worker 在本机账上的存活状态是 unverifiable，不能只认 liveness=live（2026-11-16 实测漏数）。"""
     counts = {"running": 0, "unknown": 0, "stop_unknown": 0, "exited": 0, "finished": 0}
     for row in rows:
@@ -186,12 +194,15 @@ def compare_worker_limit(local: dict[str, int], remotes: dict[str, dict[str, int
     return True, message
 
 
-def check_workers(config: dict, timeout: float) -> tuple[bool, str]:
+def check_workers(config: Mapping[str, object], timeout: float) -> tuple[bool, str]:
     deadline = time.monotonic() + timeout
     executable = orca_command()
+    # load_config 已校验环境名列表和正整数上限。
+    environments = cast(list[str], config.get("远程环境", []))
+    limit = cast(int, config.get("worker上限", 7))
 
     def read_workers(environment: str) -> dict[str, int]:
-        rows: list[dict] = []
+        rows: list[dict[str, object]] = []
         seen_cursors: set[str] = set()
         cursor: str | None = None
         while True:
@@ -216,14 +227,14 @@ def check_workers(config: dict, timeout: float) -> tuple[bool, str]:
                     raise ValueError
             except (KeyError, TypeError, AttributeError, ValueError) as exc:
                 raise ValueError(f"无法解析 {environment} 的全机 worker 列表或分页") from exc
-            rows.extend(page)
+            rows.extend(cast(list[dict[str, object]], page))
             if cursor is None:
                 return count_workers(rows)
             seen_cursors.add(cursor)
 
     local = read_workers("local")
-    remotes = {name: read_workers(name) for name in config.get("远程环境", []) if name != "local"}
-    return compare_worker_limit(local, remotes, config.get("worker上限", 7))
+    remotes = {name: read_workers(name) for name in environments if name != "local"}
+    return compare_worker_limit(local, remotes, limit)
 
 
 def check_mcp(timeout: float) -> tuple[bool, str]:
@@ -247,7 +258,15 @@ def check_mcp(timeout: float) -> tuple[bool, str]:
     raise ValueError("MCP 没有可识别的检查结果，请确认 claude mcp list 输出格式")
 
 
-def check_extension(rule: dict, timeout: float) -> tuple[bool, str]:
+class ExtensionRule(TypedDict):
+    名称: str
+    命令: list[str]
+    正则: str
+    比较: NotRequired[str]
+    阈值: float
+
+
+def check_extension(rule: ExtensionRule, timeout: float) -> tuple[bool, str]:
     output = run_command(rule["命令"], timeout)
     try:
         values = [float(value) for value in re.findall(rule["正则"], output)]
@@ -565,14 +584,15 @@ def check_main_bot_models(config: dict[str, object], *, now: datetime | None = N
     invalid_config = "检查配置.json 的主bot模型必须是 bot 名字到非空模型名（或模型名数组）的对象"
     if not isinstance(expected, dict):
         raise ValueError(invalid_config)
-    expected_models: dict[str, list[str]] = {}
+    # 仅报告也要读取记录，缺少日志或配置仍然单独报出。
+    expected_models: dict[str, list[str] | None] = {}
     for name, value in expected.items():
         models = [value] if isinstance(value, str) else value
         if not isinstance(name, str) or not name.strip() or not isinstance(models, list) or not models:
             raise ValueError(invalid_config)
         if any(not isinstance(model, str) or not model.strip() for model in models):
             raise ValueError(invalid_config)
-        expected_models[name] = cast(list[str], models)
+        expected_models[name] = None if value == "仅报告" else cast(list[str], models)
     hours = config.get("主bot模型窗口小时", 24)
     now = now if now is not None else datetime.now(timezone.utc)
     try:
@@ -613,25 +633,30 @@ def check_main_bot_models(config: dict[str, object], *, now: datetime | None = N
         collect_codex_models(home, codex, cutoff, now)
 
     passed: list[str] = []
+    reports: list[str] = []
     for name, history in bots:
-        allowed_models = expected_models.get(name, expected_models.get("*"))
+        rule = name if name in expected_models else "*"
+        allowed_models = expected_models.get(rule)
         reasons: list[str] = []
         if history.unreadable:
             reasons.append("没查到：无法读取或解析部分会话日志")
         elif not history.models:
             reasons.append(f"没查到：最近 {hours:g} 小时没有主会话模型记录")
-        if allowed_models is None:
+        if rule not in expected_models:
             reasons.append("未配置期望模型，请在 检查配置.json 的主bot模型里填写")
-        elif not set(history.models).issubset(allowed_models):
+        elif allowed_models is not None and not set(history.models).issubset(allowed_models):
             reasons.append(f"期望 {' 或 '.join(allowed_models)}，发现其他模型")
         if reasons:
             if history.models:
                 reasons.append("观察到 " + describe_model_history(history))
             problems.append(f"{name}：" + "；".join(reasons))
+        elif allowed_models is None:
+            reports.append(f"{name}（仅报告） {'、'.join(sorted(history.models))}")
         else:
             passed.append(f"{name} {'、'.join(sorted(history.models))}")
     if problems:
-        return False, "；".join(problems)
+        return False, "；".join(problems + reports)
+    passed.extend(reports)
     if not passed:
         return False, "没查到：没有 Claude 或 Codex bot"
     return True, f"{len(passed)} 个 bot：" + "、".join(passed)
@@ -721,7 +746,7 @@ def main(argv: list[str] | None = None) -> int:
         checks.append((f"远程 {environment}", optional_check(orca, lambda name=environment: check_remote(name, timeout))))
     if not config.get("远程环境"):
         checks.append(("远程服务器", lambda: (True, "未配置远程环境")))
-    checks.append(("在跑 worker", optional_check(orca, lambda: check_workers(config, timeout))))
+    checks.append(("在跑 worker", optional_check(orca, lambda: check_workers(cast(dict[str, object], config), timeout))))
     checks.append(("MCP", optional_check("claude", lambda: check_mcp(timeout))))
     for rule in config.get("扩展检查", []):
         check = lambda item=rule: check_extension(item, timeout)

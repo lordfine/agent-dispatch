@@ -1,9 +1,9 @@
-# Codex 组合：Opus 主脑 + Codex 三个模型干活
-# 这是示例组合：先用 magpie providers 查到自己的来源 id，把 <Codex来源>、<国产来源>、<Claude来源> 换掉，复制到个人配置的 组合/ 下再改。
-# 2026-11-18 作者定：额度恢复后不用 fast，不优先 astra，强实现尽量用 sol；verify 也改为 sol 打头、astra 兜底。
+# Codex 组合示例。主会话独立选模，成员顺序表示路由偏好。
+# 先用 magpie providers 核实自己的来源 id，替换 <Codex来源>、<国产来源>、<Claude来源>，复制到个人配置的 组合/ 下再改。
+# 按后台已启用的模型、宿主支持和来源预算选择成员。
 # 每行一条 magpie 命令；# 开头的整行是注释，行尾的 # 不算注释。用 切换组合.py 应用。
 # Codex 额度用完或账号不可用时，routing=order 会自动顺延到第二个成员。
-# 额度紧张时的降级办法：把 Astra 换成 Sol、Sol 换成 Terra，或把 :xhigh 改 :high、:high 改 :medium。
+# 额度紧张时先降低并发，再按任务要求调整推理档和可用成员。切换组合前确认范围和授权。
 # stays=turn：每轮新对话都从第一顺位 Codex 重新试，避免一次断网后长会话一直留在兜底模型（2026-11-06 实测 stays=auto 时约七成请求滞留 GLM）。
 magpie group add explore models=<Codex来源>/gpt-6.1-terra:medium,<国产来源>/MiniMax-M3.1-Flash:medium routing=order stays=turn
 magpie group add extract models=<Codex来源>/gpt-6.1-terra:medium,<国产来源>/MiniMax-M3.1-Flash:medium routing=order stays=turn
@@ -29,8 +29,8 @@ magpie group add impl-strong models=<Codex来源>/gpt-6.1-sol:medium+high+xhigh 
 magpie claude fable group/impl-strong
 magpie claude opus <国产来源>/glm-5.4
 magpie claude sonnet <国产来源>/deepseek-flash
-# subagent 这里也不写，同样不会被清掉：切换脚本只执行文件里有的行，subagent 保持切换前的指向（比如从国产示例切过来时还指着 glm-fast）；此前也没设过时，没写 model 的子代理（如 general-purpose）才跟随主会话模型。派活一律用具名角色，避免落到主会话 Opus。
+# subagent 这里也不写，同样不会被清掉：切换脚本只执行文件里有的行，subagent 保持切换前的指向（比如从国产示例切过来时还指着 glm-fast）；此前也没设过时，没写 model 的子代理（如 general-purpose）才跟随主会话模型。具名角色明确指定模型，避免意外继承主会话。
 # magpie claude subagent group/impl-lite
 # magpie claude subagent_effort medium
-# haiku 档位直接指向 MiniMax，不经组。Claude Code 自己生成标题、摘要等后台小活也走 haiku，不能指向 Codex，否则会挤占 Codex 每分钟请求名额。
+# 示例将 haiku 指向 MiniMax，不经组。选来源时把生成标题、摘要等后台请求计入共享名额。
 magpie claude haiku <国产来源>/MiniMax-M3.1-Flash

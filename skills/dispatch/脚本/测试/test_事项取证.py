@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -80,6 +81,8 @@ def 环境(tmp_path: Path):
         if 分组 == "事项":
             assert "--bot" not in 命令
             回执 = orca[f"事项{命令[4]}"]
+            if "--after" in 命令:
+                回执 = orca["续页"][命令[命令.index("--after") + 1]]
         elif 分组 in {"详情", "派活", "任务", "搜索"}:
             参数 = {"详情": "--dispatch", "派活": "--task", "任务": "--run"}.get(分组)
             标识 = 命令[命令.index(参数) + 1] if 参数 else 命令[2]
@@ -243,6 +246,159 @@ def test_根事项查询失败退出2且不执行后续查询(情况, 说明, ca
     退出码 = 事项取证.main(["101"], execute=执行)
     assert f"事项：取不到：{说明}" in capsys.readouterr().out
     assert 退出码 == 2
+
+
+class 评论事件(TypedDict):
+    id: str
+    kind: str
+    at: int
+    actor: dict[str, str]
+    data: dict[str, str]
+
+
+def 评论(编号: int, 正文: str, *, bot号="00000000-0000-4000-8000-000000000011", 会话="会话甲") -> 评论事件:
+    return {
+        "id": f"e{编号}", "kind": "commented", "at": 1700000000000 + 编号 * 1000,
+        "actor": {"kind": "bot", "botId": bot号, "chatId": 会话}, "data": {"text": 正文},
+    }
+
+
+def test_读取第二页的跨会话失败回填(环境, capsys):
+    运行, _, _, 已执行, orca = 环境
+    首 = orca["事项103"]["result"]
+    首["item"]["lastEventId"] = "e13"
+    首["events"] = [评论(12, '回查约定 {"步骤":"候选验收","版本":"r3","原号":"job-7"}')]
+    首["nextCursor"] = "e12"
+    续 = 评论(13, '回查结果 {"约定":"e12","版本":"r3","原号":"job-7","结果":"失败"}', 会话="会话乙")
+    orca["续页"] = {"e12": {"ok": True, "result": {"item": 首["item"], "events": [续]}}}
+
+    assert 运行("103", "--json") == 0
+    assert 已执行[1][1:7] == ["bot", "item", "show", "103", "--after", "e12"]
+    assert sum(命令[1:4] == ["bot", "work", "list"] for 命令 in 已执行) == 1
+    报告 = json.loads(capsys.readouterr().out)
+    assert 报告["事件分页"]["状态"] == "完整"
+    assert 报告["事件分页"]["页数"] == 2
+    assert 报告["事件分页"]["事件数"] == 2
+    约定, = 报告["回查证据"]["约定"]
+    assert 约定["事件号"] == "e12"
+    assert 约定["状态"] == "有回填"
+    assert 约定["结果事件"] == [{
+        "事件号": "e13", "时间": "2023-11-14T22:13:33+00:00", "会话关系": "同 bot 跨会话", "结果": "失败",
+    }]
+
+
+def 约定(编号=12, **补充):
+    标记 = {"步骤": "候选验收", "版本": "r3", "原号": "job-7", **补充}
+    return 评论(编号, "回查约定 " + json.dumps(标记, ensure_ascii=False))
+
+
+def 结果(编号: int = 13, /, **补充: object) -> 评论事件:
+    标记 = {"约定": "e12", "版本": "r3", "原号": "job-7", "结果": "成功", **补充}
+    return 评论(编号, "回查结果 " + json.dumps(标记, ensure_ascii=False))
+
+
+def 回放(环境, capsys, 事件, *, 续页=None, 末号=None):
+    运行, _, _, _, orca = 环境
+    首 = orca["事项103"]["result"]
+    首["item"]["lastEventId"] = 末号 or 事件[-1]["id"]
+    首["events"] = 事件
+    if 续页 is not None:
+        首["nextCursor"] = 事件[-1]["id"]
+        orca["续页"] = {首["nextCursor"]: 续页}
+    assert 运行("103", "--json") == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_同一约定出现矛盾终态时保留尝试但不能确认(环境, capsys):
+    事件 = [约定(), 结果(), 结果(14, 结果="失败")]
+    报告 = 回放(环境, capsys, 事件)
+    记录, = 报告["回查证据"]["约定"]
+    assert 记录["状态"] == "待核实"
+    assert "业务终态冲突" in 记录["缺证原因"]
+    assert [行["结果"] for 行 in 记录["结果事件"]] == ["成功", "失败"]
+
+
+@pytest.mark.parametrize("回填在先", [True, False])
+def test_回填与原生等待不限定先后且分别按约定关联(环境, capsys, 回填在先):
+    等待号, 结果号 = (16, 14) if 回填在先 else (14, 16)
+    等待 = {"id": f"e{等待号}", "kind": "wait_ended", "actor": {"kind": "orca"},
+          "at": 1700000000000 + 等待号 * 1000, "data": {
+              "id": "timer-1", "ending": {"kind": "deadline", "at": 1700000000000}}}
+    先后 = [结果(结果号, 结果="失败"), 评论(15, "另一项审批已通过"), 等待]
+    事件 = [约定(计划="timer-1"), 约定(13, 步骤="第二轮"), *(先后 if 回填在先 else 先后[::-1])]
+    回查 = 回放(环境, capsys, 事件)["回查证据"]
+    甲, 乙 = 回查["约定"]
+    assert 甲["等待事件号"] == f"e{等待号}"
+    assert 甲["结果事件"][0]["事件号"] == f"e{结果号}"
+    assert 回查["等待结束"][0]["原期限"] == "2023-11-14T22:13:20+00:00"
+    assert 乙["结果事件"] == [] and 乙["状态"] == "未知"
+
+
+@pytest.mark.parametrize("错项", ["其他人", "版本", "原号", "重复键", "嵌套"])
+def test_错误或无关标记不会冒充目标回填也不输出原文(环境, capsys, 错项):
+    哨兵 = "不可转发的示例内容"
+    行 = 结果()
+    if 错项 == "其他人":
+        行["actor"]["botId"] = "另一个项目"
+    elif 错项 in {"版本", "原号"}:
+        行 = 结果(**{错项: 哨兵})
+    elif 错项 == "重复键":
+        行["data"]["text"] = 行["data"]["text"][:-1] + ',"结果":"失败"}'
+    else:
+        行 = 结果(约定=["e12"])
+    行["data"]["text"] += "\nhttps://example.invalid/" + 哨兵 + "/pull/7"
+    报告 = 回放(环境, capsys, [约定(步骤=哨兵), 行])
+    assert 报告["回查证据"]["约定"][0]["结果事件"] == []
+    assert 报告["回查证据"]["待核实"][0]["事件号"] == "e13"
+    assert 哨兵 not in json.dumps(报告, ensure_ascii=False)
+    assert 环境[0]("103") == 0
+    assert 哨兵 not in capsys.readouterr().out
+
+
+def test_续页失败时不回显原始错误也不认定无人接手(环境, capsys):
+    续页 = {"ok": False, "error": {"code": "示例内部响应"}}
+    报告 = 回放(环境, capsys, [约定(), 结果()], 续页=续页, 末号="e14")
+    assert 报告["事件分页"]["缺证原因"] == ["续页读取失败"]
+    assert 报告["回查证据"]["约定"][0]["状态"] == "待核实"
+    assert "示例内部响应" not in json.dumps(报告, ensure_ascii=False)
+    assert 环境[0]("103") == 0
+    assert "接手情况待核实" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("情况", "原因"), [
+    ("重复游标", "重复游标"), ("跨事项", "续页事项或 bot 不一致"),
+    ("变动", "分页期间末事件号变化"), ("缺页", "末事件号未覆盖"),
+    ("冲突", "同一事件号的内容冲突"), ("正常", None),
+])
+def test_分页重复只保留一次而冲突和残页不能确认(环境, capsys, 情况, 原因):
+    事项 = {**环境[-1]["事项103"]["result"]["item"], "lastEventId": "e14"}
+    首条 = 结果(结果="失败" if 情况 == "冲突" else "成功")
+    页: dict[str, object] = {"item": 事项, "events": [首条, 结果(14)]}
+    if 情况 == "跨事项":
+        事项["uid"] = "其他事项"
+    elif 情况 == "变动":
+        事项["lastEventId"] = "e15"
+    elif 情况 == "重复游标":
+        页.update(events=[结果()], nextCursor="e13")
+    elif 情况 == "缺页":
+        页["events"] = [结果(15)]
+    报告 = 回放(环境, capsys, [约定(), 结果()], 续页={"ok": True, "result": 页}, 末号="e14")
+    分页, 回查 = 报告["事件分页"], 报告["回查证据"]["约定"][0]
+    if 原因:
+        assert 原因 in 分页["缺证原因"] and 回查["状态"] == "待核实"
+        if 情况 == "冲突":
+            assert 分页["冲突事件号"] == ["e13"]
+            assert [行["事件号"] for 行 in 回查["结果事件"]] == ["e14"]
+    else:
+        assert 分页["状态"] == "完整" and 分页["重复数"] == 1
+        assert [行["事件号"] for 行 in 回查["结果事件"]] == ["e13", "e14"]
+
+
+def test_非平台作者不计入等待结束(环境, capsys):
+    伪回执 = {**评论(13, ""), "kind": "wait_ended", "data": {"id": "timer-1"}}
+    报告 = 回放(环境, capsys, [约定(计划="timer-1"), 伪回执])
+    assert 报告["回查证据"]["等待结束"] == []
+    assert 报告["回查证据"]["约定"][0]["等待事件号"] is None
 
 
 def test_不存在的事项退出2(环境, capsys):
