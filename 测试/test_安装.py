@@ -1,6 +1,7 @@
 """在临时家目录验证 Orca bot 技能和双宿主角色安装。"""
 import contextlib
 from datetime import datetime
+from functools import cached_property
 import importlib.util
 import io
 import json
@@ -38,20 +39,27 @@ def 快照(根):
 
 
 class 安装测试(unittest.TestCase):
+    @cached_property
+    def 家(self) -> Path:
+        目录 = self.enterContext(tempfile.TemporaryDirectory())
+        self.addCleanup(delattr, self, "家")
+        return Path(目录) / "家"
+
+    @property
+    def bot(self) -> Path:
+        return self.家 / ".orca/bots/测试bot"
+
     def setUp(self):
-        self.临时 = tempfile.TemporaryDirectory()
-        self.addCleanup(self.临时.cleanup)
-        self.家 = Path(self.临时.name) / "家"
         self.家.mkdir()
-        self.bot = self.建bot("测试bot", "测试 bot")
-        self.环境 = patch.dict(os.environ, {}, clear=False)
-        self.环境.start()
-        self.addCleanup(self.环境.stop)
+        self.建bot(self.bot.name, "测试 bot")
+        环境 = patch.dict(os.environ, {}, clear=False)
+        环境.start()
+        self.addCleanup(环境.stop)
         for 键 in ("CODEX_HOME", "DISPATCH_CONFIG_DIR"):
             os.environ.pop(键, None)
-        self.命令 = patch.object(安装, "查找命令", return_value=None)
-        self.命令.start()
-        self.addCleanup(self.命令.stop)
+        命令 = patch.object(安装, "查找命令", return_value=None)
+        命令.start()
+        self.addCleanup(命令.stop)
         提交命令 = patch.object(安装, "执行命令", return_value=subprocess.CompletedProcess(
             ("git", "rev-parse", "HEAD"), 0, stdout="aabbccdd\n",
         ))
@@ -116,7 +124,7 @@ class 安装测试(unittest.TestCase):
             self.assertIn("安装 agents/explorer.md", 内容)
 
     def test_无Orca目录退出2并保持文件树(self):
-        self.家 = Path(self.临时.name) / "无Orca"
+        self.家 = self.家.parent / "无Orca"
         self.家.mkdir()
         码, 输出 = self.运行("--宿主", "both")
         self.assertEqual(码, 2)
@@ -150,6 +158,26 @@ class 安装测试(unittest.TestCase):
         datetime.fromisoformat(信息["时间"])
         self.assertFalse((self.家 / ".claude/skills").exists())
         self.assertFalse((self.家 / ".agents/skills").exists())
+
+    def test_安装技能保留脚本且不复制或删除源目录的pytest缓存(self):
+        假 = self.家.parent / "假仓库"
+        for 名 in 安装.技能列表:
+            (假 / "skills" / 名).mkdir(parents=True)
+        (假 / "SOUL片段.md").write_bytes(SOUL片段)
+        (假 / "skills/dispatch/模板").mkdir()
+        (假 / "skills/dispatch/模板/个人配置-Codex默认.toml").write_bytes(b"version = 1\n")
+        脚本 = 假 / "skills/dispatch/脚本"
+        缓存 = 脚本 / ".pytest_cache/v/cache/nodeids"
+        缓存.parent.mkdir(parents=True)
+        缓存.write_bytes(b"[]")
+        (脚本 / "示例.py").write_bytes(b"pass\n")
+        with patch.object(安装, "仓库", 假):
+            码, 输出 = self.跑("--宿主", "both")
+        self.assertEqual(码, 0, 输出)
+        目标 = self.bot / "skills/dispatch/脚本"
+        self.assertEqual((目标 / "示例.py").read_bytes(), b"pass\n")
+        self.assertFalse((目标 / ".pytest_cache").exists())
+        self.assertEqual(缓存.read_bytes(), b"[]")
 
     def test_独立检查随技能安装但默认关闭且保留项目分工(self):
         私有约定 = "仅本项目采用自己的实施分工。\n"
@@ -403,7 +431,7 @@ class 安装测试(unittest.TestCase):
         情况 = ((set(), "orca、magpie"), ({"orca"}, "magpie"), ({"magpie"}, "orca"), ({"orca", "magpie"}, None))
         for 序号, (工具, 缺少) in enumerate(情况):
             with self.subTest(工具=工具), patch.object(安装, "查找命令", side_effect=lambda 名: 名 if 名 in 工具 else None):
-                self.家 = Path(self.临时.name) / f"工具检测-{序号}"
+                self.家 = self.家.parent / f"工具检测-{序号}"
                 self.建bot("测试bot", "测试 bot")
                 码, 输出 = self.跑("--宿主", "claude-code")
                 self.assertEqual(码, 0, 输出)
@@ -569,7 +597,7 @@ class 安装测试(unittest.TestCase):
         self.assertNotIn("默认个人配置写在", 输出)
 
     def test_CODEX_HOME安装和检测与家目录覆盖(self):
-        自定义 = Path(self.临时.name) / "Codex家"
+        自定义 = self.家.parent / "Codex家"
         自定义.mkdir()
         os.environ["CODEX_HOME"] = str(自定义)
         self.assertIn("宿主：codex", self.跑("--演练", 用家目录=False)[1])
@@ -580,7 +608,7 @@ class 安装测试(unittest.TestCase):
         self.assertEqual(len(list((self.家 / ".codex/agents").glob("*.toml"))), 7)
 
     def test_假仓库没有Git提交且保留特殊正文转义(self):
-        假 = Path(self.临时.name) / "假仓库"
+        假 = self.家.parent / "假仓库"
         (假 / "agents").mkdir(parents=True)
         正文 = '  正文 """ 和 ' + "'''" + ' 路径 C:\\目录\\文件\n末尾\n'
         (假 / "agents/假角色.md").write_text("---\nname: 假角色\ndescription: 说明: 值（含：冒号）\ndisallowedTools: Edit, Write\n---\n\n \t\n" + 正文, encoding="utf-8")
@@ -611,10 +639,13 @@ class 安装测试(unittest.TestCase):
 
 
 class 初始化测试(unittest.TestCase):
+    @cached_property
+    def 家(self) -> Path:
+        目录 = self.enterContext(tempfile.TemporaryDirectory())
+        self.addCleanup(delattr, self, "家")
+        return Path(目录)
+
     def setUp(self):
-        self.临时 = tempfile.TemporaryDirectory()
-        self.addCleanup(self.临时.cleanup)
-        self.家 = Path(self.临时.name)
         环境 = patch.dict(os.environ, {}, clear=False)
         环境.start()
         self.addCleanup(环境.stop)

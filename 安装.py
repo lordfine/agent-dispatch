@@ -30,7 +30,7 @@ from pathlib import Path
 
 仓库 = Path(__file__).resolve().parent
 技能列表 = ["dispatch", "dispatch-retro", "dispatch-feedback"]
-忽略 = shutil.ignore_patterns("__pycache__", "*.pyc", "本机", "当前组合.txt", "安装信息.json")
+忽略 = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", "本机", "当前组合.txt", "安装信息.json")
 开始标记 = re.compile(r"<!-- dispatch:begin (\S+) -->")
 结束标记 = "<!-- dispatch:end -->"
 标记行 = re.compile(r"^<!-- dispatch:(?:begin|end)\b[^\r\n]*", re.M)
