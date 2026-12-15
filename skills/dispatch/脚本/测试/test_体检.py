@@ -296,6 +296,55 @@ class 在跑worker测试(unittest.TestCase):
         self.assertIn("示例远程", 运行.call_args_list[2].args[0])
         self.assertEqual(运行.call_args_list[0].kwargs["environment_updates"], {"ORCA_AGENT_SESSION_ID": None})
 
+    def test_首屏仍绑定时只重查一次并要求全程全机范围(self):
+        import os
+        from 体检 import check_workers
+        局部 = '{"ok":true,"result":{"scope":{"source":"bound"},"workers":[{"state":"running"}]}}'
+        全机 = '{"ok":true,"result":{"scope":{"source":"all"},"workers":[]}}'
+        首屏 = 全机.replace('"workers"', '"nextCursor":"下页","workers"')
+        未知 = '{"ok":true,"result":{"workers":[]}}'
+        with patch.dict(os.environ, {'ORCA_TERMINAL_HANDLE': '示例', 'ORCA_USER_DATA_PATH': '示例'}, clear=True), \
+                patch('体检.run_command', side_effect=[局部, 首屏, 全机]) as 运行:
+            正常, _ = check_workers({'worker上限': 1}, 30)
+            self.assertTrue(正常)
+            self.assertEqual(运行.call_count, 3)
+            for 调用 in 运行.call_args_list[1:]:
+                清理 = 调用.kwargs['environment_updates']
+                self.assertIn('ORCA_TERMINAL_HANDLE', 清理)
+                self.assertNotIn('ORCA_USER_DATA_PATH', 清理)
+            self.assertEqual(os.environ['ORCA_TERMINAL_HANDLE'], '示例')
+        for 页 in ([局部, 局部], [局部, 未知], [局部, 首屏, 未知]):
+            with self.subTest(页数=len(页)), patch('体检.run_command', side_effect=页) as 运行:
+                with self.assertRaisesRegex(ValueError, '全机'):
+                    check_workers({}, 30)
+                self.assertEqual(运行.call_count, len(页))
+
+    def test_全机查询按页报告具体原因且不泄露响应(self):
+        import json
+        from 体检 import check_workers, CommandFailure
+        首屏 = json.dumps({'ok': True, 'result': {'workers': [], 'nextCursor': '私密值'}})
+        for 字段, 原因 in [
+            ({'scope': {'source': 'bound'}}, '当前会话'),
+            ({'scope': {'source': 'flag'}}, '指定 Run'),
+            ({'scope': {'source': '私密值'}}, '全机'),
+            ({'scope': None}, 'scope'), ({'workers': None}, 'workers'),
+            ({'workers': [{}, '私密值']}, '第 2 条'),
+            ({'nextCursor': '私密值'}, '重复'), ({'nextCursor': ''}, '空'),
+            ({'nextCursor': 1}, '字符串'),
+        ]:
+            响应 = json.dumps({'ok': True, 'result': {'workers': [], **字段}}, ensure_ascii=False)
+            with self.subTest(原因=原因), patch('体检.run_command', side_effect=[首屏, 响应]) as 运行:
+                with self.assertRaisesRegex(ValueError, f'local.*第 2 页.*{原因}') as 异常:
+                    check_workers({}, 30)
+                self.assertNotIn('私密值', str(异常.exception))
+                self.assertEqual(运行.call_count, 2)
+        for 返回, 原因 in [('私密值', 'JSON'), ('[]', '对象'), ('{}', 'ok'),
+                         ('{"ok":true}', 'result'), ('{"ok":true,"result":{}}', 'workers'),
+                         (CommandFailure('退出码 1'), '退出码 1'), (TimeoutError(), '超时')]:
+            with self.subTest(原因=原因), patch('体检.run_command', side_effect=['{"ok":true,"result":{"workers":[]}}', 返回]):
+                with self.assertRaisesRegex((ValueError, CommandFailure, TimeoutError), f'远端.*第 1 页.*{原因}'):
+                    check_workers({'远程环境': ['远端']}, 30)
+
     def test_配置worker上限默认七且拒绝非正整数(self):
         from 组合解析 import load_config
         with tempfile.TemporaryDirectory() as 临时目录:

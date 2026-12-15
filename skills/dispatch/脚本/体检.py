@@ -194,6 +194,49 @@ def compare_worker_limit(local: dict[str, int], remotes: dict[str, dict[str, int
     return True, message
 
 
+class BoundWorkerPage(ValueError):
+    """调用方仍绑定到单个 Run，不能用该页计数。"""
+
+
+def parse_worker_page(output: str, where: str, *, require_all: bool = False) -> tuple[list[dict[str, object]], str | None]:
+    try:
+        data = cast(object, json.loads(output))
+    except ValueError:
+        raise ValueError(f"{where}输出不是有效 JSON") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{where}JSON 顶层应为对象")
+    fields = log_object(data)
+    if fields.get("ok") is not True:
+        raise ValueError(f"{where}Orca 未返回 ok=true")
+    raw = fields.get("result")
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}缺少 result 或其类型不是对象")
+    result = log_object(raw)
+    scope = result.get("scope", {})
+    if not isinstance(scope, dict):
+        raise ValueError(f"{where}scope 应为对象")
+    source = log_object(scope).get("source")
+    if source == "bound":
+        raise BoundWorkerPage(f"{where}只查到当前会话（bound），请检查 CLI 会话绑定，无法统计全机")
+    if source == "flag":
+        raise ValueError(f"{where}只查到指定 Run（flag），请检查 --run 参数，无法统计全机")
+    if source != "all" and (source is not None or require_all):
+        raise ValueError(f"{where}无法确认 scope.source 为全机范围（all）")
+    page = result.get("workers")
+    if not isinstance(page, list):
+        raise ValueError(f"{where}缺少 workers 或其类型不是列表")
+    for index, row in enumerate(cast(list[object], page), 1):
+        if not isinstance(row, dict):
+            raise ValueError(f"{where}workers 第 {index} 条应为对象")
+    cursor = result.get("nextCursor")
+    if cursor is not None:
+        if not isinstance(cursor, str):
+            raise ValueError(f"{where}nextCursor 应为字符串或 null")
+        if not cursor:
+            raise ValueError(f"{where}nextCursor 为空字符串")
+    return cast(list[dict[str, object]], page), cursor
+
+
 def check_workers(config: Mapping[str, object], timeout: float) -> tuple[bool, str]:
     deadline = time.monotonic() + timeout
     executable = orca_command()
@@ -205,29 +248,39 @@ def check_workers(config: Mapping[str, object], timeout: float) -> tuple[bool, s
         rows: list[dict[str, object]] = []
         seen_cursors: set[str] = set()
         cursor: str | None = None
+        updates: dict[str, str | None] = {"ORCA_AGENT_SESSION_ID": None}
+        retried = False
         while True:
+            where = f"{environment} 全机 worker 第 {len(seen_cursors) + 1} 页，"
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError("在跑 worker 检查超时")
+                raise TimeoutError(f"{where}检查超时")
             command = [executable, "orchestration", "worker-list", "--environment", environment, "--json"]
             if cursor:
                 command.extend(["--cursor", cursor])
             # 仅对子进程清除会话绑定，否则 CLI 默认只查当前 Run，漏掉其他会话。
-            output = run_command(command, remaining, environment_updates={"ORCA_AGENT_SESSION_ID": None})
             try:
-                data = json.loads(output)
-                result = data["result"]
-                page = result["workers"]
-                if data.get("ok") is not True or not isinstance(page, list) or any(not isinstance(row, dict) for row in page):
-                    raise ValueError
-                if result.get("scope", {}).get("source") not in (None, "all"):
-                    raise ValueError
-                cursor = result.get("nextCursor")
-                if cursor is not None and (not isinstance(cursor, str) or not cursor or cursor in seen_cursors):
-                    raise ValueError
-            except (KeyError, TypeError, AttributeError, ValueError) as exc:
-                raise ValueError(f"无法解析 {environment} 的全机 worker 列表或分页") from exc
-            rows.extend(cast(list[dict[str, object]], page))
+                output = run_command(command, remaining, environment_updates=updates)
+            except CommandFailure as exc:
+                raise CommandFailure(f"{where}{exc}") from None
+            except (TimeoutError, subprocess.TimeoutExpired):
+                raise TimeoutError(f"{where}查询超时") from None
+            except (OSError, subprocess.SubprocessError):
+                raise ValueError(f"{where}无法执行 worker-list") from None
+            try:
+                page, cursor = parse_worker_page(output, where, require_all=retried)
+            except BoundWorkerPage:
+                if cursor is not None or retried:
+                    raise
+                # 保留实例、配对和环境选择，只在同一查询的子进程里隔离会话上下文。
+                keep = {"ORCA_USER_DATA_PATH", "ORCA_CLI_COMMAND", "ORCA_DEV_REPO_ROOT",
+                        "ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE", "ORCA_REMOTE_PAIRING"}
+                updates = {key: None for key in os.environ if key.startswith("ORCA_") and key not in keep}
+                retried = True
+                continue
+            if cursor in seen_cursors:
+                raise ValueError(f"{where}nextCursor 重复，已停止翻页")
+            rows.extend(page)
             if cursor is None:
                 return count_workers(rows)
             seen_cursors.add(cursor)
